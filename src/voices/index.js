@@ -29,7 +29,7 @@ let worker = null
 let nextId = 0
 const waiting = new Map()
 let loaded = null
-let downloaded = false
+let status = null
 const progressListeners = new Set()
 
 const send = message => new Promise((resolve, reject) => {
@@ -57,7 +57,11 @@ const createWorker = () => {
   return w
 }
 
-export const kokoroDownloaded = async () => downloaded || (downloaded = await invoke('kokoro_status').catch(() => false))
+// 'built-in' (came with the installer), 'downloaded', or 'missing'.
+export const kokoroStatus = async () => {
+  if (status && status !== 'missing') return status
+  return (status = await invoke('kokoro_status').catch(() => 'missing'))
+}
 
 // Downloads the model the first time (onProgress gets 0–1), then loads it.
 export const loadKokoro = (onProgress, voice = DEFAULT_KOKORO) => {
@@ -68,7 +72,7 @@ export const loadKokoro = (onProgress, voice = DEFAULT_KOKORO) => {
       if (total) for (const listen of progressListeners) listen(loaded / total)
     }
     await Promise.all([invoke('kokoro_prepare', { voice, onProgress: progress }), send({ type: 'load' })])
-    downloaded = true
+    status = null
   })().catch(error => {
     loaded = null
     const message = String(error?.message ?? error)

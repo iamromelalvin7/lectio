@@ -966,11 +966,11 @@ const showTtsStatus = text => {
   status.textContent = text
 }
 
-// The first Kokoro use downloads the model (about 90 MB) and shows how far along it is.
+// Loads the Kokoro voice. An install without the built-in model downloads it first (about
+// 90 MB, once) and shows how far along it is.
 const prepareKokoro = () => {
   if (kokoroReady()) return kokoroReady()
-  showTtsStatus('Downloading the Kokoro voice (once)…')
-  return loadKokoro(f => showTtsStatus(`Downloading the Kokoro voice (once)… ${Math.round(f * 100)}%`))
+  return loadKokoro(f => showTtsStatus(`Downloading voice… ${Math.round(f * 100)}%`))
     .then(result => {
       if ($('tts-status').textContent.startsWith('Downloading')) showTtsStatus('')
       return result
@@ -992,8 +992,8 @@ const toggleListen = async () => {
     volume: settings.ttsVolume ?? 1,
     onState: syncListen,
     onWaiting: waiting => {
-      if (waiting && !$('tts-status').textContent.startsWith('Downloading')) showTtsStatus('Getting the voice ready…')
-      if (!waiting && $('tts-status').textContent === 'Getting the voice ready…') showTtsStatus('')
+      if (waiting && !$('tts-status').textContent.startsWith('Downloading')) showTtsStatus('Loading voice…')
+      if (!waiting && $('tts-status').textContent === 'Loading voice…') showTtsStatus('')
     },
     onError: message => { ttsError = message },
   })

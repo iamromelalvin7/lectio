@@ -1,6 +1,6 @@
 [package]
 name = "lectio"
-version = "1.0.0"
+version = "1.1.0"
 description = "A quiet reader for your own book folder"
 edition = "2021"
 
@@ -23,6 +23,8 @@ ort = { version = "=2.0.0-rc.15", default-features = false, features = ["std", "
 serde_json = "1"
 futures-util = "0.3"
 tauri-plugin-dialog = "2"
+tauri-plugin-updater = "2"
+tauri-plugin-process = "2"
 
 [profile.release]
 codegen-units = 1

@@ -2,7 +2,9 @@ import { invoke } from '@tauri-apps/api/core'
 import { openPath, openUrl } from '@tauri-apps/plugin-opener'
 import { THEMES, currentTheme, setTheme } from './appearance.js'
 import { saveSettings, settings } from './store.js'
-import { elevenVoices, kokoroDownloaded, loadKokoro } from './voices/index.js'
+import { getVersion } from '@tauri-apps/api/app'
+import { elevenVoices, kokoroStatus, loadKokoro } from './voices/index.js'
+import { checkForUpdate, updateState } from './updates.js'
 
 // The Settings page in the library: theme, the library folder, read-aloud voices and API keys.
 
@@ -202,8 +204,11 @@ const voiceGroup = () => {
   section.append(el('h3', 'set-sub', 'Kokoro'))
   const kokoroSlot = el('div', 'set-ai')
   const showKokoro = async () => {
-    if (await kokoroDownloaded()) {
-      kokoroSlot.replaceChildren(el('p', 'set-state', 'The voice is downloaded. Read aloud works offline.'))
+    const status = await kokoroStatus()
+    if (status !== 'missing') {
+      kokoroSlot.replaceChildren(el('p', 'set-state', status === 'built-in'
+        ? 'Installed. Works offline.'
+        : 'Downloaded. Works offline.'))
       return
     }
     const download = btn('Download now', async () => {
@@ -218,7 +223,7 @@ const voiceGroup = () => {
       }
     }, 'btn')
     kokoroSlot.replaceChildren(
-      el('p', 'set-state', 'Not downloaded yet. It downloads by itself the first time you listen (about 90 MB, once), or now:'),
+      el('p', 'set-state', 'Not downloaded. The voice (90 MB) downloads automatically the first time you listen.'),
       download,
     )
   }
@@ -244,9 +249,51 @@ const voiceGroup = () => {
   return section
 }
 
+const updatesGroup = () => {
+  const section = group('Updates', 'Keep Lectio up to date with the latest features and fixes.')
+  const version = el('p', 'set-state', 'Lectio')
+  getVersion().then(v => { version.textContent = `Version: ${v}` }).catch(() => {})
+
+  const auto = el('button', 'toggle set-toggle', 'Download updates automatically')
+  auto.type = 'button'
+  auto.id = 'set-auto-update'
+  const syncAuto = () => auto.setAttribute('aria-pressed', String(settings.autoUpdate !== false))
+  auto.addEventListener('click', () => {
+    saveSettings({ autoUpdate: settings.autoUpdate === false })
+    syncAuto()
+  })
+  syncAuto()
+  const autoNote = el('p', 'set-note', 'Updates download in the background, so installing one takes a single restart.')
+
+  const state = el('p', 'set-state')
+  state.hidden = true
+  const check = btn('Check for updates', async () => {
+    check.disabled = true
+    state.hidden = false
+    state.className = 'set-state'
+    state.textContent = 'Checking for updates…'
+    try {
+      const found = await checkForUpdate()
+      state.textContent = found
+        ? `Version ${found} is ${updateState().downloaded ? 'ready to install' : 'available'}.`
+        : 'Lectio is up to date.'
+    } catch {
+      state.className = 'set-error'
+      state.textContent = 'Couldn’t check for updates. Check your connection and try again.'
+    }
+    check.disabled = false
+  })
+  const slot = el('div', 'set-ai')
+  const actions = el('div', 'set-actions')
+  actions.append(check)
+  slot.append(version, auto, autoNote, actions, state)
+  section.append(slot)
+  return section
+}
+
 export const renderSettings = (body, { root }) => {
   const page = el('div', 'settings')
-  page.append(themeGroup(), libraryGroup(root), voiceGroup(), aiGroup())
+  page.append(themeGroup(), libraryGroup(root), voiceGroup(), aiGroup(), updatesGroup())
   body.append(page)
 }
 

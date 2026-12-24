@@ -1,6 +1,5 @@
-// Read aloud with the voices installed in Windows (free, offline). The text is split into
-// sentences that keep their place in the page, so the sentence being read can be marked and
-// the page turned to follow it.
+// Read aloud. The text is split into sentences that keep their place in the page, so the
+// sentence being read is always marked and the page turns to follow it, in every format.
 
 const SKIP = 'script, style, noscript, rt, sup a, [aria-hidden="true"]'
 
@@ -90,7 +89,33 @@ const player = () => {
   return audio
 }
 
-// source: { start(), next(current), reveal(range, index), peek?(current) -> texts } from the book.
+// The marked text can be replaced under us: a PDF redraws its text layer on zoom, an ebook
+// reloads a chapter. A range into replaced text shrinks to nothing (or to other text), so a
+// sentence is only marked while its range still holds its own words; otherwise it's found again.
+const live = sentence => {
+  const node = sentence?.range?.startContainer
+  const win = node?.ownerDocument?.defaultView
+  if (!node?.isConnected || !win || (win.frameElement && !win.frameElement.isConnected)) return false
+  return keyOf(sentence.range.toString()) === keyOf(sentence.text)
+}
+
+// Where sentence `at` of `old` is in `fresh` (the same text, read again): the same sentence,
+// with the one after it matching too when the text repeats.
+const refind = (old, at, fresh) => {
+  const key = keyOf(old[at].text)
+  const after = old[at + 1] && keyOf(old[at + 1].text)
+  let first = -1
+  for (let j = 0; j < fresh.length; j++) {
+    if (keyOf(fresh[j].text) !== key) continue
+    if (first < 0) first = j
+    if (!after || (fresh[j + 1] && keyOf(fresh[j + 1].text) === after)) return j
+  }
+  return first
+}
+
+// source: { start(), next(current), reveal(range, index), peek?(current) -> texts,
+//           reload?(current) -> block (the same page or chapter, read again),
+//           watch?(onRedraw(index)) -> unwatch, follow?(range, index, share) } from the book.
 // options: { engine: { synth(text, voice) -> Promise<Blob> }, voice, rate, volume,
 //            onState(state), onWaiting(bool), onError(message) }
 // state is 'playing' | 'paused' | 'stopped'.
@@ -103,6 +128,8 @@ export const createSpeaker = (source, options) => {
   let peeked = null // the block whose following block was looked at already
   let ended = null // resolves the sentence that is playing
   let stale = false // the voice changed while paused: make the sentence again on resume
+  let unwatch = null
+  let followed = null // the sentence whose page was already turned mid-way
   const audio = player()
 
   const set = next => {
@@ -116,6 +143,35 @@ export const createSpeaker = (source, options) => {
     const registry = block.win?.CSS?.highlights
     if (registry && block.win.Highlight) registry.set(MARK, new block.win.Highlight(range))
   }
+
+  // Makes sure the sentence being read is marked, reading the page again if it was redrawn.
+  let reloading = null
+  const ensureMarked = async () => {
+    if (!block || state === 'stopped') return
+    const current = block
+    if (!live(current.sentences[i]) && source.reload) {
+      reloading ??= (async () => {
+        const fresh = await source.reload(current).catch(() => null)
+        if (block !== current || !fresh?.sentences?.length) return
+        const j = current.sentences[i] ? refind(current.sentences, i, fresh.sentences) : -1
+        if (j < 0) return
+        unmark()
+        Object.assign(current, { win: fresh.win, sentences: fresh.sentences })
+        i = j
+      })().finally(() => { reloading = null })
+      await reloading
+    }
+    if (block === current && current.sentences[i]) mark(current.sentences[i].range)
+  }
+
+  // A long sentence that runs onto the next page: turn the page as the voice gets there.
+  const onProgress = () => {
+    const sentence = block?.sentences[i]
+    if (!sentence || !source.follow || followed === sentence || !audio.duration) return
+    const turned = source.follow(sentence.range, block.index, audio.currentTime / audio.duration)
+    if (turned) followed = sentence
+  }
+  audio.ontimeupdate = () => state === 'playing' && onProgress()
 
   const drop = key => {
     cache.get(key)?.then(url => URL.revokeObjectURL(url), () => {})
@@ -176,9 +232,15 @@ export const createSpeaker = (source, options) => {
         if (!block) return stop()
         continue
       }
+      await ensureMarked()
+      if (mine !== run) return
+      if (!block?.sentences[i]) continue
       const sentence = block.sentences[i]
       mark(sentence.range)
       await source.reveal?.(sentence.range, block.index)
+      if (mine !== run) return
+      // Turning the page can redraw it: keep the mark on the sentence.
+      if (!live(sentence)) await ensureMarked()
       if (mine !== run) return
       const made = audioFor(i)
       // Say "getting the voice ready" only if it takes a moment.
@@ -201,6 +263,9 @@ export const createSpeaker = (source, options) => {
       const finished = await playUrl(url)
       if (mine !== run || !finished) return
       drop(keyOf(sentence.text))
+      // The list may have been read again while this played: move on from where it is now.
+      const at = block?.sentences[i] === sentence ? i : block?.sentences.indexOf(sentence) ?? -1
+      if (at >= 0) i = at
       i++
     }
   }
@@ -218,6 +283,9 @@ export const createSpeaker = (source, options) => {
     }
     if (state === 'playing') return
     set('playing')
+    unwatch ??= source.watch?.(index => {
+      if (block && index === block.index) ensureMarked()
+    }) ?? null
     const mine = ++run
     Promise.resolve(source.startAsync ? source.startAsync() : source.start()).then(first => {
       if (mine !== run) return
@@ -240,6 +308,9 @@ export const createSpeaker = (source, options) => {
     audio.pause()
     finish(false)
     audio.removeAttribute('src')
+    unwatch?.()
+    unwatch = null
+    followed = null
     unmark()
     forget()
     block = null

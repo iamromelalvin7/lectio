@@ -1,11 +1,11 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Lectio",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "identifier": "app.lectio.reader",
   "build": {
     "beforeDevCommand": "npm run dev",
-    "beforeBuildCommand": "node scripts/directml.mjs && npm run build",
+    "beforeBuildCommand": "node scripts/directml.mjs && node scripts/kokoro.mjs && npm run build",
     "devUrl": "http://localhost:5173",
     "frontendDist": "../dist"
   },
@@ -29,7 +29,7 @@
         "style-src": "'self' 'unsafe-inline' blob:",
         "img-src": "'self' asset: http://asset.localhost blob: data:",
         "font-src": "'self' blob: data:",
-        "connect-src": "'self' ipc: http://ipc.localhost asset: http://asset.localhost blob: data: https://huggingface.co https://*.huggingface.co https://*.hf.co",
+        "connect-src": "'self' ipc: http://ipc.localhost asset: http://asset.localhost blob: data:",
         "media-src": "'self' blob:",
         "frame-src": "'self' blob:",
         "worker-src": "'self' blob:",
@@ -72,7 +72,21 @@
       "../node_modules/wordnet-db/dict/data.adj": "wordnet/data.adj",
       "../node_modules/wordnet-db/dict/data.adv": "wordnet/data.adv",
       "../node_modules/wordnet-db/LICENSE": "wordnet/LICENSE",
-      "dll/DirectML.dll": "DirectML.dll"
+      "dll/DirectML.dll": "DirectML.dll",
+      "kokoro/model_quantized.onnx": "kokoro/model_quantized.onnx",
+      "kokoro/voices/*.bin": "kokoro/voices/"
+    },
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEVGRTA0MDE0OEU5N0JDQ0EKUldUS3ZKZU9GRURnN3lzd0RtMG5waEEvT2w5TUlhMldnQzVVcWxoT1cyNDZkbDlYYWUrZldUUEUK",
+      "endpoints": [
+        "https://github.com/iamromelalvin7/lectio/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
     }
   }
 }

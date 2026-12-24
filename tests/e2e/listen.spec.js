@@ -12,11 +12,30 @@ test.describe('Read aloud (Kokoro)', () => {
     return a ? { playing: !a.paused && a.currentTime > 0, paused: a.paused, time: a.currentTime, src: a.src, rate: a.playbackRate } : null
   })
 
-  const marked = (page, kind) => page.evaluate(kind => {
-    const win = kind === 'pdf' ? window : document.querySelector('foliate-view').renderer.getContents()[0].doc.defaultView
-    const h = win.CSS.highlights.get('lectio-tts')
-    return h ? [...h][0]?.toString().trim().length ?? 0 : 0
+  // The marked sentence: how long it is, and whether it's really on screen (its text still in
+  // the page, painted with a visible colour, and inside the visible part of the book).
+  const mark = (page, kind) => page.evaluate(kind => {
+    const view = document.querySelector('foliate-view')
+    const docs = kind === 'pdf' ? [document] : view.renderer.getContents().map(c => c.doc)
+    for (const doc of docs) {
+      const range = [...(doc.defaultView.CSS.highlights.get('lectio-tts') ?? [])][0]
+      if (!range) continue
+      const node = range.startContainer
+      const frame = doc.defaultView.frameElement?.getBoundingClientRect() ?? { left: 0, top: 0 }
+      const box = (kind === 'pdf' ? document.querySelector('.pdf-scroll') : view)?.getBoundingClientRect()
+      const r = [...range.getClientRects()].find(r => r.width > 0)
+      const x = r && frame.left + r.left + r.width / 2
+      const y = r && frame.top + r.top + r.height / 2
+      const onScreen = Boolean(r && box && x >= box.left && x <= box.right && y >= box.top && y <= box.bottom)
+      return { length: range.toString().trim().length, live: node.isConnected, onScreen }
+    }
+    return { length: 0, live: false, onScreen: false }
   }, kind)
+  const marked = async (page, kind) => (await mark(page, kind)).length
+  const showsMark = async (page, kind) => {
+    const m = await mark(page, kind)
+    return m.length > 0 && m.live && m.onScreen
+  }
 
   for (const kind of ['epub', 'pdf']) {
     test(`reads a ${kind.toUpperCase()} aloud, sentence after sentence, with pause, speed and stop`, async ({ page }) => {
@@ -30,9 +49,22 @@ test.describe('Read aloud (Kokoro)', () => {
       await expect(page.locator('#r-listen')).toHaveAttribute('aria-pressed', 'true')
       // The first time, this includes the one-time model download.
       await expect.poll(async () => (await audio(page))?.playing, { timeout: 240_000 }).toBe(true)
-      expect(await invoke(page, 'kokoro_status')).toBe(true)
+      expect(['built-in', 'downloaded']).toContain(await invoke(page, 'kokoro_status'))
       await expect(page.locator('#tts-voice optgroup[label="Kokoro (offline)"] option')).toHaveCount(13)
-      await expect.poll(() => marked(page, kind)).toBeGreaterThan(0)
+      await expect.poll(() => showsMark(page, kind)).toBe(true)
+      // The mark is painted: the page's style has a colour for it.
+      expect(await page.evaluate(kind => {
+        const docs = kind === 'pdf' ? [document] : document.querySelector('foliate-view').renderer.getContents().map(c => c.doc)
+        return docs.every(doc => [...doc.styleSheets].some(sheet => {
+          try { return [...sheet.cssRules].some(rule => rule.cssText.includes('::highlight(lectio-tts)')) } catch { return false }
+        }))
+      }, kind)).toBe(true)
+
+      // A bigger size (zoom in PDFs) redraws the page; the sentence stays marked and in view.
+      await page.locator('#font-up').click()
+      await expect.poll(() => showsMark(page, kind), { timeout: 20_000 }).toBe(true)
+      await page.locator('#font-down').click()
+      await expect.poll(() => showsMark(page, kind), { timeout: 20_000 }).toBe(true)
 
       // A real pause: the sentence stops where it is and carries on from there.
       await page.locator('#tts-play').click()
@@ -51,6 +83,7 @@ test.describe('Read aloud (Kokoro)', () => {
       const first = (await audio(page)).src
       await expect.poll(async () => (await audio(page)).src, { timeout: 60_000 }).not.toBe(first)
       await expect.poll(async () => (await audio(page)).playing, { timeout: 30_000 }).toBe(true)
+      await expect.poll(() => showsMark(page, kind), { timeout: 20_000 }).toBe(true)
 
       // Another voice takes over at once.
       await page.locator('#tts-voice').selectOption('kokoro:bm_george')

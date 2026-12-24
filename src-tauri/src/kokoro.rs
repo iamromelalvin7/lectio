@@ -1,8 +1,9 @@
 //! Kokoro-82M read-aloud voice, run natively with ONNX Runtime on the CPU.
 //!
 //! The page turns text into Kokoro's phoneme ids (that part is quick and lives in a web worker);
-//! this module turns the ids into speech. The model (about 90 MB) and each voice (half a MB)
-//! download once from Hugging Face into the app's data folder, so reading aloud works offline.
+//! this module turns the ids into speech. The installer ships the model (about 90 MB) and the
+//! voices (half a MB each). An install without them (Lectio 1.0) downloads them once from
+//! Hugging Face into the app's data folder instead, so reading aloud works offline either way.
 
 use futures_util::StreamExt;
 use ort::session::{builder::GraphOptimizationLevel, Session};
@@ -36,6 +37,20 @@ fn dir(app: &AppHandle) -> Result<PathBuf, String> {
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("kokoro");
     std::fs::create_dir_all(dir.join("voices")).map_err(|e| format!("Couldn't create the voice folder: {e}"))?;
     Ok(dir)
+}
+
+/// The copy that came with the installer, if this install has one.
+fn bundled(app: &AppHandle) -> Option<PathBuf> {
+    let dir = app.path().resource_dir().ok()?.join("kokoro");
+    dir.join(MODEL_FILE).exists().then_some(dir)
+}
+
+/// Where the model is, and whether it came with the installer.
+fn model_path(app: &AppHandle) -> Result<(PathBuf, bool), String> {
+    match bundled(app) {
+        Some(dir) => Ok((dir.join(MODEL_FILE), true)),
+        None => Ok((dir(app)?.join(MODEL_FILE), false)),
+    }
 }
 
 fn valid_voice(voice: &str) -> bool {
@@ -82,6 +97,11 @@ async fn fetch(url: &str, to: &Path, on_progress: Option<&Channel<Progress>>) ->
 }
 
 async fn ensure_voice(app: &AppHandle, voice: &str) -> Result<PathBuf, String> {
+    if let Some(path) = bundled(app).map(|dir| dir.join("voices").join(format!("{voice}.bin"))) {
+        if path.exists() {
+            return Ok(path);
+        }
+    }
     let path = dir(app)?.join("voices").join(format!("{voice}.bin"));
     if !path.exists() {
         fetch(&format!("{REPO}/voices/{voice}.bin"), &path, None).await?;
@@ -89,15 +109,17 @@ async fn ensure_voice(app: &AppHandle, voice: &str) -> Result<PathBuf, String> {
     Ok(path)
 }
 
+/// "built-in" (came with the installer), "downloaded", or "missing".
 #[tauri::command]
-pub fn kokoro_status(app: AppHandle) -> Result<bool, String> {
-    Ok(dir(&app)?.join(MODEL_FILE).exists())
+pub fn kokoro_status(app: AppHandle) -> Result<&'static str, String> {
+    let (model, bundled) = model_path(&app)?;
+    Ok(if bundled { "built-in" } else if model.exists() { "downloaded" } else { "missing" })
 }
 
 /// Downloads the model if needed (reporting progress) and loads it, ready to speak.
 #[tauri::command]
 pub async fn kokoro_prepare(app: AppHandle, voice: String, on_progress: Channel<Progress>) -> Result<(), String> {
-    let model = dir(&app)?.join(MODEL_FILE);
+    let (model, bundled) = model_path(&app)?;
     {
         let _one_at_a_time = DOWNLOAD.lock().await;
         if !model.exists() {
@@ -107,12 +129,12 @@ pub async fn kokoro_prepare(app: AppHandle, voice: String, on_progress: Channel<
     if valid_voice(&voice) {
         ensure_voice(&app, &voice).await?;
     }
-    tauri::async_runtime::spawn_blocking(move || load(&model).map(|_| ()))
+    tauri::async_runtime::spawn_blocking(move || load(&model, bundled))
         .await
         .map_err(|e| e.to_string())?
 }
 
-fn load(model: &Path) -> Result<(), String> {
+fn load(model: &Path, bundled: bool) -> Result<(), String> {
     let mut session = SESSION.lock().map_err(|_| "The Kokoro voice stopped working. Restart Lectio.".to_string())?;
     if session.is_some() {
         return Ok(());
@@ -135,6 +157,7 @@ fn load(model: &Path) -> Result<(), String> {
             *session = Some(s);
             Ok(())
         }
+        Err(e) if bundled => Err(format!("The Kokoro voice couldn't start ({e}). Reinstall Lectio to repair it.")),
         Err(e) => {
             // A damaged download: remove it so the next try downloads it again.
             let _ = std::fs::remove_file(model);
@@ -204,14 +227,14 @@ pub async fn kokoro_speak(app: AppHandle, pieces: Vec<Vec<i64>>, voice: String, 
     if !valid_voice(&voice) {
         return Err("Choose a Kokoro voice first.".into());
     }
-    let model = dir(&app)?.join(MODEL_FILE);
+    let (model, bundled) = model_path(&app)?;
     if !model.exists() {
         return Err("The Kokoro voice isn't downloaded yet.".into());
     }
     let voice = ensure_voice(&app, &voice).await?;
     let speed = speed.unwrap_or(1.0).clamp(0.5, 2.0);
     let samples = tauri::async_runtime::spawn_blocking(move || {
-        load(&model)?;
+        load(&model, bundled)?;
         speak(pieces, &voice, speed)
     })
     .await

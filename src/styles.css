@@ -222,6 +222,31 @@ body { display: flex; flex-direction: column; }
 :root:has(#reader:not([hidden])) .tb-side { visibility: hidden; }
 :root:has(.reader.immersive) .titlebar { display: none; }
 
+/* A new version: a strip that continues the title bar (same colour, in every theme), never a
+   pop-up. Inside a book it takes the book's chrome, like the title bar does. */
+.update-bar {
+  --tb-bg: var(--paper);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  min-height: 38px;
+  padding: 0 12px 0 18px;
+  background: var(--tb-bg);
+  border-bottom: 1px solid var(--rule);
+  color: var(--ink-2);
+  font-size: 13px;
+}
+.update-bar .update-text { margin-right: auto; }
+.update-bar .btn { padding: 5px 12px; font-size: 13px; }
+:root:has(#reader:not([hidden])) .update-bar { --tb-bg: var(--r-chrome); color: var(--r-ink-2); border-color: var(--r-rule); }
+:root:has(#reader:not([hidden])) .update-bar .btn:not(.primary) { color: var(--r-ink-2); }
+:root:has(.reader.immersive) .update-bar { display: none; }
+
+/* Read aloud marks the sentence being read. Books in a frame get the same rule from bookCSS;
+   this one is for PDFs, whose text layer sits over the page (its text itself is invisible). */
+::highlight(lectio-tts) { background-color: rgba(201, 166, 107, 0.42); color: inherit; }
+
 .tb-side { width: 32px; height: 30px; }
 
 .tb-controls { display: flex; align-self: stretch; margin-left: auto; }
@@ -1640,6 +1665,7 @@ button.seg-label {
 .set-group > .btn,
 .set-actions .btn:not(.primary) { box-shadow: inset 0 0 0 1px var(--rule); }
 
+.set-toggle { margin-left: 0; align-self: flex-start; padding: 2px 0; color: var(--ink); font-size: 14px; }
 .set-ai, .set-form { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; width: 100%; max-width: 420px; }
 .set-form .field { width: 100%; }
 .set-actions { display: flex; gap: 8px; }

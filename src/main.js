@@ -5,6 +5,7 @@ import '@fontsource/ibm-plex-sans/500.css'
 import '@fontsource/ibm-plex-sans/600.css'
 import { applyAppearance, toggleAppearance } from './appearance.js'
 import { initTitlebar } from './titlebar.js'
+import { initUpdates } from './updates.js'
 import { initLibrary, refresh, render, showSettings } from './library.js'
 import { closeBook, initReader, openBook } from './reader.js'
 import { pauseIndexing } from './indexer.js'
@@ -36,6 +37,7 @@ const close = async () => {
 
 applyAppearance()
 initTitlebar()
+initUpdates()
 document.getElementById('appearance-toggle').addEventListener('click', toggleAppearance)
 
 initReader(close, async () => {

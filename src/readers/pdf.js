@@ -382,6 +382,13 @@ export const createPdfEngine = async (stage, { url, saved, settings, onProgress,
         const box = container.getBoundingClientRect()
         if (r.top < box.top || r.bottom > box.bottom) range.startContainer.parentElement?.scrollIntoView({ block: 'center' })
       },
+      // The page's text layer is drawn again on zoom (and after scrolling far away): read it again.
+      reload: current => speechBlock(current.index),
+      watch: onRedraw => {
+        const on = ({ pageNumber }) => onRedraw(pageNumber)
+        eventBus.on('textlayerrendered', on)
+        return () => eventBus.off('textlayerrendered', on)
+      },
     },
     // Page previews for the Pages tab.
     renderThumb: async (n, canvas, width = 120) => {

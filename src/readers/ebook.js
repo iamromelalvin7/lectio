@@ -99,6 +99,16 @@ export const createEbookEngine = async (stage, { url, book, saved, settings, onP
   view.className = 'ebook-view'
   stage.replaceChildren(view)
 
+  // Whether a box inside the book's frame (in the frame's coordinates) is on the visible page.
+  const shown = (r, range) => {
+    const frame = range.startContainer.ownerDocument.defaultView?.frameElement?.getBoundingClientRect()
+    if (!frame) return false
+    const box = stage.getBoundingClientRect()
+    const x = frame.left + r.left + r.width / 2
+    const y = frame.top + r.top + r.height / 2
+    return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom
+  }
+
   const isText = book.format === 'txt'
   await view.open(isText
     ? makeTextBook(await blob.text(), book.title)
@@ -416,15 +426,37 @@ export const createEbookEngine = async (stage, { url, book, saved, settings, onP
       },
       // Turn to the page with this sentence when it's off screen.
       reveal: async (range, index) => {
-        const frame = range.startContainer.ownerDocument.defaultView.frameElement?.getBoundingClientRect()
-        const r = range.getBoundingClientRect()
-        const box = stage.getBoundingClientRect()
-        if (frame) {
-          const x = frame.left + r.left + r.width / 2
-          const y = frame.top + r.top + r.height / 2
-          if (x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) return
-        }
+        if (shown(range.getBoundingClientRect(), range)) return
         await view.goTo(view.getCFI(index, range)).catch(() => {})
+      },
+      // The same chapter, read again after it was reloaded (the old text is gone).
+      reload: async current => {
+        let contents = renderer.getContents?.().find(c => c.index === current.index)
+        if (!contents?.doc) {
+          await view.goTo(current.index)
+          contents = renderer.getContents?.().find(c => c.index === current.index)
+        }
+        if (!contents?.doc) return null
+        return { win: contents.doc.defaultView, index: contents.index, sentences: sentencesIn(contents.doc.body) }
+      },
+      watch: onRedraw => {
+        const on = ({ detail }) => onRedraw(detail.index)
+        view.addEventListener('load', on)
+        return () => view.removeEventListener('load', on)
+      },
+      // A sentence that carries on over the page: once the voice has read the part on this
+      // page (`progress` is how far into the sentence it is), turn to where it ends.
+      follow: (range, index, progress) => {
+        const rects = [...range.getClientRects()].filter(r => r.width > 0)
+        const total = rects.reduce((sum, r) => sum + r.width, 0)
+        if (!total) return true
+        const here = rects.filter(r => shown(r, range)).reduce((sum, r) => sum + r.width, 0)
+        if (here >= total - 1) return true // all on this page: nothing to follow
+        if (progress < here / total) return false
+        const end = range.cloneRange()
+        end.collapse(false)
+        view.goTo(view.getCFI(index, end)).catch(() => {})
+        return true
       },
     },
     // Opened from a library-wide search: go to the first match in that part of the book.

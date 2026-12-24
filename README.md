@@ -65,7 +65,7 @@ The installer isn't code-signed, so Windows SmartScreen may warn you the first t
 
 ## Read aloud voices
 
-**Kokoro** (the default) is free and works offline. The first time you listen, Lectio downloads the voice model once (about 90 MB, from Hugging Face) into its app data. After that nothing leaves your computer. On a typical laptop it makes speech about twice as fast as it's read.
+**Kokoro** (the default) is free and works offline from the first launch: the voice model and all 13 voices come with the installer (that's why it's about 100 MB). Nothing you read leaves your computer. On a typical laptop it makes speech about twice as fast as it's read.
 
 **ElevenLabs** (optional) has the most lifelike voices, but needs internet and uses your ElevenLabs credits. A free account gets about 10,000 characters a month, roughly a chapter.
 
@@ -73,6 +73,12 @@ The installer isn't code-signed, so Windows SmartScreen may warn you the first t
 2. In Lectio, open **Settings → Read aloud**, add the key, and choose **ElevenLabs**.
 
 You can switch between Kokoro and ElevenLabs voices at any time from the voice menu in the read-aloud bar. The key is stored in Windows Credential Manager.
+
+## Updates
+
+Lectio checks its GitHub releases for a new version when it starts and every few hours. When there is one, a slim bar under the title bar offers **Update and restart** or **Later**; nothing pops up, and Lectio never restarts on its own. With **Settings → Updates → Install updates automatically** on (the default), the update downloads in the background first, so updating is a single restart. Settings also has **Check for updates**.
+
+Lectio 1.0.0 has no updater, so install 1.1.0 once by hand; later versions arrive by themselves.
 
 ## AI features (optional)
 
@@ -105,6 +111,16 @@ npm install
 npm run tauri dev      # run the app with hot reload
 npm test               # unit tests (categories, flashcards, export)
 npm run tauri build    # build the NSIS installer into src-tauri/target/release/bundle/nsis
+```
+
+`npm install` also gathers what the installer bundles: the Kokoro model and voices (into `src-tauri/kokoro/`, about 100 MB, downloaded once) and Microsoft's `DirectML.dll` (into `src-tauri/dll/`).
+
+**Releasing an update:** installers are signed so installed copies only accept real updates. With the private key from `npx tauri signer generate -w ~/.tauri/lectio.key` (keep it safe and out of git):
+
+```sh
+TAURI_SIGNING_PRIVATE_KEY="$(cat ~/.tauri/lectio.key)" TAURI_SIGNING_PRIVATE_KEY_PASSWORD="" npm run tauri build
+node scripts/update-manifest.mjs "What's new"
+# upload the installer, its .sig and latest.json from src-tauri/target/release/bundle/nsis to a GitHub release tagged v<version>
 ```
 
 **End-to-end tests** drive the real app through WebView2's debugging port. They save your library state first and put it back afterwards, and read-aloud runs muted.

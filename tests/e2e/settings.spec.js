@@ -13,7 +13,9 @@ test.describe('Settings: read-aloud voices', () => {
       await expect(eleven).toBeDisabled()
       await expect(eleven).toHaveAttribute('aria-checked', 'false')
     }
-    if (await invoke(page, 'kokoro_status')) await expect(group).toContainText('The voice is downloaded')
+    const installed = await invoke(page, 'kokoro_status')
+    if (installed === 'built-in') await expect(group).toContainText('Installed. Works offline.')
+    if (installed === 'downloaded') await expect(group).toContainText('Downloaded. Works offline.')
 
     test.skip(hasKey, 'A real ElevenLabs key is saved; not touching it')
     // A made-up key is checked with ElevenLabs and refused, and nothing is saved.
@@ -24,5 +26,22 @@ test.describe('Settings: read-aloud voices', () => {
     await group.getByRole('button', { name: 'Cancel' }).click()
     expect(await invoke(page, 'eleven_key_status')).toBe(false)
     await expect(eleven).toBeDisabled()
+  })
+})
+
+test.describe('Settings: updates', () => {
+  test('shows the version, the auto-update switch works, and no bar shows unasked', async ({ page }) => {
+    await page.locator('#open-settings').click()
+    const group = page.locator('.set-group', { has: page.locator('.set-title', { hasText: 'Updates' }) })
+    await expect(group).toContainText('Version: 1.1.0')
+    const auto = group.locator('#set-auto-update')
+    await expect(auto).toHaveAttribute('aria-pressed', 'true')
+    await auto.click()
+    await expect(auto).toHaveAttribute('aria-pressed', 'false')
+    await expect.poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('lectio:v1')).settings.autoUpdate)).toBe(false)
+    await auto.click()
+    await expect(auto).toHaveAttribute('aria-pressed', 'true')
+    // Development builds never check by themselves, so the bar stays away.
+    await expect(page.locator('#update-bar')).toBeHidden()
   })
 })

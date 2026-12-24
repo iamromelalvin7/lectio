@@ -4,6 +4,7 @@ public/pdfjs/
 src-tauri/target/
 src-tauri/gen/
 src-tauri/dll/
+src-tauri/kokoro/
 .playwright-artifacts/
 .playwright-cli/
 *.log

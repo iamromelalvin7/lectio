@@ -1,7 +1,7 @@
 {
   "name": "kindle-reader",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -9,7 +9,7 @@
     "tauri": "tauri",
     "test": "node --test tests/*.test.js",
     "test:e2e": "playwright test",
-    "postinstall": "node scripts/directml.mjs"
+    "postinstall": "node scripts/directml.mjs && node scripts/kokoro.mjs"
   },
   "devDependencies": {
     "@playwright/test": "^1.66.1",
@@ -23,6 +23,8 @@
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-dialog": "^2.9.0",
     "@tauri-apps/plugin-opener": "^2.7.3",
+    "@tauri-apps/plugin-process": "^2.4.0",
+    "@tauri-apps/plugin-updater": "^2.14.1",
     "foliate-js": "github:johnfactotum/foliate-js",
     "kokoro-js": "^1.2.1",
     "pdfjs-dist": "^6.5.438"
