@@ -1,7 +1,7 @@
 import { existsSync, mkdtempSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, invoke, test } from './app.js'
+import { expect, invoke, test, toLibrary } from './app.js'
 
 // Adding books and moving the library. Everything here happens in throwaway folders; your
 // library's location is put back afterwards (and its setting file removed if there was none).
@@ -34,6 +34,7 @@ test.describe('Managing the library', () => {
     const place = join(work, 'Shelf A')
     const { mkdirSync } = await import('node:fs')
     mkdirSync(place)
+    await toLibrary(page)
     await page.locator('#genre-nav [data-all]').click()
     const result = await invoke(page, 'set_library_location', { folder: place, moveBooks: false })
     expect(result.root).toBe(join(place, 'Book Library'))

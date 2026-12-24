@@ -7,7 +7,7 @@ import sansFont from '@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-400-no
 import sansBold from '@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-600-normal.woff2?url'
 import { HIGHLIGHT_COLORS, newId } from '../highlights.js'
 import { themeById } from '../themes.js'
-import { sentencesIn } from '../tts.js'
+import { sentencesFrom, sentencesIn } from '../tts.js'
 import { COLUMN } from '../typography.js'
 
 
@@ -411,6 +411,14 @@ export const createEbookEngine = async (stage, { url, book, saved, settings, onP
     },
     // Read aloud: sentences from the top of the visible page, then section by section.
     speech: {
+      // Read from the selected text. Captures the selection now; reading starts when called.
+      fromSelection: () => {
+        if (!picked) return null
+        const { doc, index } = picked
+        const range = picked.range.cloneRange()
+        doc.getSelection()?.removeAllRanges()
+        return () => ({ win: doc.defaultView, index, sentences: sentencesFrom(sentencesIn(doc.body, { from: range }), range) })
+      },
       start: () => {
         const { doc, index } = renderer.getContents?.()[0] ?? {}
         if (!doc) return null

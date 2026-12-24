@@ -8,7 +8,7 @@ import { flush, getHighlights, getProgress, getSpeed, logReading, saveHighlights
 import { HIGHLIGHT_COLORS } from './highlights.js'
 import { highlightsMarkdown, safeFileName } from './export.js'
 import { FONTS, MARGINS, SPACINGS } from './typography.js'
-import { createSpeaker } from './tts.js'
+import { createSpeaker, sentencesIn } from './tts.js'
 import { DEFAULT_KOKORO, KOKORO_VOICES, elevenVoices, engines, installedVoices, kokoroReady, loadKokoro } from './voices/index.js'
 
 const $ = id => document.getElementById(id)
@@ -71,6 +71,9 @@ export const initReader = (close, openSettings) => {
       if (id) openNote(id)
     },
     chapterText: async () => engine?.chapterText?.() ?? { chapter: '', text: '' },
+    canRead: () => Boolean(engine?.speech?.fromSelection),
+    readFrom: () => readFrom(),
+    listen: (node, onState) => listenTo(node, onState),
   })
   $('r-ask').addEventListener('click', () => {
     if (isLookupOpen() && $('r-ask').getAttribute('aria-pressed') === 'true') return closeLookup()
@@ -989,16 +992,66 @@ const prepareKokoro = () => {
 const toggleListen = async () => {
   if (speaker && speaker.state !== 'stopped') return speaker.stop()
   if (!engine?.speech) return
+  startListening()
+}
+
+// "Read from here" on selected text: starts reading there, or jumps there if already reading.
+const readFrom = () => {
+  const getBlock = engine?.speech?.fromSelection?.()
+  if (!getBlock) return
+  stopAnswer()
+  if (speaker && speaker.state !== 'stopped') return speaker.jump(getBlock)
+  startListening(getBlock)
+}
+
+// The voice settings shared by the book and the AI panel.
+const voiceOptions = async () => {
+  const [engineId, voice] = await fillVoices()
+  if (engineId === 'kokoro') prepareKokoro().catch(() => {})
+  return { engine: engines[engineId], voice, rate: settings.ttsRate ?? 1, volume: settings.ttsVolume ?? 1 }
+}
+
+// Reads an AI answer in the side panel aloud, marking each sentence. The book's reading
+// pauses meanwhile, and carries on from the same place on Resume.
+let answerSpeaker = null
+const stopAnswer = () => {
+  answerSpeaker?.stop()
+  answerSpeaker = null
+}
+const listenTo = async (node, onState) => {
+  stopAnswer()
+  if (speaker?.state === 'playing') speaker.pause()
+  const options = await voiceOptions()
+  const mine = createSpeaker({
+    start: () => ({ win: window, index: 0, sentences: sentencesIn(node) }),
+    next: () => null,
+    reveal: range => {
+      const box = node.closest('.lookup-body')
+      const r = range.getBoundingClientRect()
+      const b = box?.getBoundingClientRect()
+      if (b && (r.top < b.top || r.bottom > b.bottom)) box.scrollBy({ top: r.top - b.top - b.height / 3, behavior: 'smooth' })
+    },
+  }, {
+    ...options,
+    audioId: 'tts-audio-panel',
+    onState: state => {
+      if (state === 'stopped' && answerSpeaker === mine) answerSpeaker = null
+      onState(state)
+    },
+    onError: message => onState('error', message),
+  })
+  answerSpeaker = mine
+  mine.play()
+  return { stop: () => mine.stop() }
+}
+
+const startListening = async getBlock => {
+  stopAnswer()
   ttsError = ''
   $('tts-bar').hidden = false
   $('r-listen').setAttribute('aria-pressed', 'true')
-  const [engineId, voice] = await fillVoices()
-  if (engineId === 'kokoro') prepareKokoro().catch(() => {})
   speaker = createSpeaker(engine.speech, {
-    engine: engines[engineId],
-    voice,
-    rate: settings.ttsRate ?? 1,
-    volume: settings.ttsVolume ?? 1,
+    ...await voiceOptions(),
     onState: syncListen,
     onWaiting: waiting => {
       if (waiting && !$('tts-status').textContent.startsWith('Downloading')) showTtsStatus('Loading voice…')
@@ -1006,7 +1059,8 @@ const toggleListen = async () => {
     },
     onError: message => { ttsError = message },
   })
-  speaker.play()
+  if (getBlock) speaker.jump(getBlock)
+  else speaker.play()
 }
 
 // An error keeps the bar open with the message, until you close it with the stop button.

@@ -99,4 +99,88 @@ test.describe('Read aloud (Kokoro)', () => {
       expect(stop()).toEqual([])
     })
   }
+
+  // Selects a few words partway down the visible page (the nth visible line of text from the
+  // end, so it's never the first sentence), keeps the range in window.__picked, and returns
+  // whether it found one.
+  const selectLater = (page, kind, back = 2) => page.evaluate(([kind, back]) => {
+    const view = document.querySelector('foliate-view')
+    const docs = kind === 'pdf' ? [document] : view.renderer.getContents().map(c => c.doc)
+    for (const doc of docs) {
+      const root = kind === 'pdf' ? document.querySelector('.pdfViewer') : doc.body
+      const frame = doc.defaultView.frameElement?.getBoundingClientRect() ?? { left: 0, top: 0 }
+      const box = (kind === 'pdf' ? document.querySelector('.pdf-scroll') : view).getBoundingClientRect()
+      const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT)
+      const seen = []
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (node.data.trim().length < 24 || node.parentElement.closest('[aria-hidden="true"]')) continue
+        const probe = doc.createRange()
+        probe.setStart(node, 0)
+        probe.setEnd(node, 12)
+        const r = probe.getBoundingClientRect()
+        const x = frame.left + r.left
+        const y = frame.top + r.top
+        if (r.width && x >= box.left && x <= box.right - 20 && y >= box.top && y <= box.bottom - 20) seen.push(node)
+      }
+      const node = seen[Math.max(1, seen.length - 1 - back)]
+      if (!node || seen.length < 3) continue
+      const offset = node.data.search(/\S/)
+      const range = doc.createRange()
+      range.setStart(node, offset)
+      range.setEnd(node, offset + 8)
+      doc.getSelection().removeAllRanges()
+      doc.getSelection().addRange(range)
+      window.__picked = range.cloneRange()
+      node.parentElement.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }))
+      return true
+    }
+    return false
+  }, [kind, back])
+
+  // Whether the marked sentence holds the start of the picked words.
+  const markHoldsPick = page => page.evaluate(kind => {
+    const view = document.querySelector('foliate-view')
+    const docs = kind === 'pdf' ? [document] : view.renderer.getContents().map(c => c.doc)
+    for (const doc of docs) {
+      const range = [...(doc.defaultView.CSS.highlights.get('lectio-tts') ?? [])][0]
+      if (!range) continue
+      try {
+        return range.comparePoint(window.__picked.startContainer, window.__picked.startOffset) === 0
+      } catch {
+        return false
+      }
+    }
+    return false
+  }, page.__kind)
+
+  for (const kind of ['epub', 'pdf']) {
+    test(`Read from here starts at the selected words in a ${kind.toUpperCase()}, and jumps while reading`, async ({ page }) => {
+      test.setTimeout(240_000)
+      const book = books[kind]
+      test.skip(!book, `No ${kind} in the library`)
+      page.__kind = kind
+      const stop = watchErrors(page)
+      await openBook(page, book)
+
+      // Not reading yet: Read from here starts there.
+      expect(await selectLater(page, kind, 1)).toBe(true)
+      await expect(page.locator('#sel-menu [data-read-from]')).toBeVisible()
+      await page.locator('#sel-menu [data-read-from]').click()
+      await expect(page.locator('#sel-menu')).toBeHidden()
+      await expect(page.locator('#tts-bar')).toBeVisible()
+      await expect.poll(async () => (await audio(page))?.playing, { timeout: 180_000 }).toBe(true)
+      await expect.poll(() => markHoldsPick(page), { timeout: 20_000 }).toBe(true)
+
+      // While reading: pick somewhere else, and it carries on from there at once.
+      expect(await selectLater(page, kind, 4)).toBe(true)
+      await page.locator('#sel-menu [data-read-from]').click()
+      await expect.poll(() => markHoldsPick(page), { timeout: 30_000 }).toBe(true)
+      await expect.poll(async () => (await audio(page))?.playing, { timeout: 60_000 }).toBe(true)
+      await expect(page.locator('#tts-play')).toHaveAttribute('aria-label', 'Pause')
+
+      await page.locator('#tts-stop').click()
+      await expect(page.locator('#tts-bar')).toBeHidden()
+      expect(stop()).toEqual([])
+    })
+  }
 })

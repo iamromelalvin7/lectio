@@ -31,4 +31,32 @@ test.describe('Ask this chapter (Groq)', () => {
     await page.locator('#r-ask').click()
     await expect(page.locator('#lookup-panel')).toBeHidden()
   })
+
+  test('reads a summary aloud with Listen, marking each sentence', async ({ page }) => {
+    test.setTimeout(180_000)
+    await openBook(page, books.epub ?? books.pdf)
+    await page.locator('#r-ask').click()
+    await page.locator('[data-ask-summary]').click()
+    const listen = page.locator('#lookup-foot .lk-listen')
+    await expect(listen).toBeVisible({ timeout: 90_000 })
+    await expect(listen).toHaveText('Listen')
+    await listen.click()
+    await expect(listen).toHaveText('Stop')
+    const panelAudio = () => page.evaluate(() => {
+      const a = document.getElementById('tts-audio-panel')
+      return Boolean(a && !a.paused && a.currentTime > 0)
+    })
+    await expect.poll(panelAudio, { timeout: 120_000 }).toBe(true)
+    // The sentence being read is marked inside the answer.
+    expect(await page.evaluate(() => {
+      const range = [...(CSS.highlights.get('lectio-tts') ?? [])][0]
+      return Boolean(range && document.querySelector('.ask-answer .lk-answer').contains(range.startContainer))
+    })).toBe(true)
+    await listen.click()
+    await expect(listen).toHaveText('Listen')
+    expect(await panelAudio()).toBe(false)
+    // Closing the panel stops it too.
+    await page.locator('#r-ask').click()
+    await expect(page.locator('#lookup-panel')).toBeHidden()
+  })
 })

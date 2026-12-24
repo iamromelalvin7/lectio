@@ -1563,6 +1563,10 @@ button.seg-label {
 .lk-btn:active { transform: scale(0.97); }
 .lk-btn:disabled { opacity: 0.6; }
 .lk-btn.primary { background: var(--r-ink); color: var(--r-chrome); border-color: transparent; }
+.lk-listen { display: inline-flex; flex: none; align-items: center; gap: 6px; padding: 6px 12px 6px 10px; }
+.lk-listen svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.lk-listen svg path:first-child { fill: currentColor; stroke: none; }
+.lk-listen[aria-pressed="true"] svg rect { fill: currentColor; stroke: none; }
 
 .lk-link {
   color: var(--r-ink);

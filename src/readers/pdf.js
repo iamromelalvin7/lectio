@@ -1,7 +1,7 @@
 import 'pdfjs-dist/web/pdf_viewer.css'
 import { pdfjs, pdfOptions } from '../pdfjs.js'
 import { HIGHLIGHT_COLORS, mergeRects, newId } from '../highlights.js'
-import { sentenceTexts, sentencesIn } from '../tts.js'
+import { sentenceTexts, sentencesFrom, sentencesIn } from '../tts.js'
 
 const MIN_SCALE = 0.25
 const MAX_SCALE = 5
@@ -370,6 +370,17 @@ export const createPdfEngine = async (stage, { url, saved, settings, onProgress,
       return { chapter: chapter?.label || `Pages ${from}–${to}`, text: parts.join('\n\n') }
     },
     speech: {
+      // Read from the selected text, on its page.
+      fromSelection: () => {
+        if (!picked) return null
+        const range = picked.range.cloneRange()
+        const start = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement
+        const layer = start?.closest('.textLayer')
+        const n = Number(start?.closest('.page')?.dataset.pageNumber)
+        if (!layer || !n) return null
+        document.getSelection()?.removeAllRanges()
+        return () => ({ win: window, index: n, sentences: sentencesFrom(sentencesIn(layer, { spaced: true }), range) })
+      },
       start: () => null, // see startAsync below: PDFs wait for the page's text layer
       next: async current => {
         const n = (current?.index ?? shownPage() - 1) + 1

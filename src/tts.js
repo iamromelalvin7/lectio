@@ -77,11 +77,20 @@ const AHEAD = 4
 const MARK = 'lectio-tts'
 
 // One <audio> element plays every sentence; it sits in the page so tests can see it.
-const player = () => {
-  let audio = document.getElementById('tts-audio')
+// The sentences from the one that holds the start of `range` on: "Read from here".
+export const sentencesFrom = (sentences, range) => sentences.filter(s => {
+  try {
+    return range.comparePoint(s.range.endContainer, s.range.endOffset) >= 0
+  } catch {
+    return true
+  }
+})
+
+const player = (id = 'tts-audio') => {
+  let audio = document.getElementById(id)
   if (!audio) {
     audio = document.createElement('audio')
-    audio.id = 'tts-audio'
+    audio.id = id
     audio.hidden = true
     audio.preservesPitch = true
     document.body.append(audio)
@@ -116,7 +125,7 @@ const refind = (old, at, fresh) => {
 // source: { start(), next(current), reveal(range, index), peek?(current) -> texts,
 //           reload?(current) -> block (the same page or chapter, read again),
 //           watch?(onRedraw(index)) -> unwatch, follow?(range, index, share) } from the book.
-// options: { engine: { synth(text, voice) -> Promise<Blob> }, voice, rate, volume,
+// options: { engine: { synth(text, voice) -> Promise<Blob> }, voice, rate, volume, audioId,
 //            onState(state), onWaiting(bool), onError(message) }
 // state is 'playing' | 'paused' | 'stopped'.
 export const createSpeaker = (source, options) => {
@@ -130,7 +139,7 @@ export const createSpeaker = (source, options) => {
   let stale = false // the voice changed while paused: make the sentence again on resume
   let unwatch = null
   let followed = null // the sentence whose page was already turned mid-way
-  const audio = player()
+  const audio = player(options.audioId)
 
   const set = next => {
     state = next
@@ -283,17 +292,37 @@ export const createSpeaker = (source, options) => {
     }
     if (state === 'playing') return
     set('playing')
+    begin(() => (source.startAsync ? source.startAsync() : source.start()))
+  }
+
+  const begin = getBlock => {
     unwatch ??= source.watch?.(index => {
       if (block && index === block.index) ensureMarked()
     }) ?? null
     const mine = ++run
-    Promise.resolve(source.startAsync ? source.startAsync() : source.start()).then(first => {
+    Promise.resolve(getBlock()).then(first => {
       if (mine !== run) return
       block = first
       i = 0
       if (!block) return stop()
       speakNext(mine)
-    })
+    }, () => mine === run && stop())
+  }
+
+  // Read from somewhere else (getBlock() -> block), at once, even mid-sentence.
+  const jump = getBlock => {
+    if (state !== 'stopped') {
+      run++
+      audio.pause()
+      finish(false)
+      unmark()
+      forget()
+      stale = false
+      followed = null
+      options.onWaiting?.(false)
+    }
+    set('playing')
+    begin(getBlock)
   }
 
   // Real pause: the sentence carries on from the same word on Resume.
@@ -336,5 +365,5 @@ export const createSpeaker = (source, options) => {
     }
   }
 
-  return { play, pause, stop, update, get state() { return state }, get sentence() { return block?.sentences[i] ?? null } }
+  return { play, pause, stop, update, jump, get state() { return state }, get sentence() { return block?.sentences[i] ?? null } }
 }

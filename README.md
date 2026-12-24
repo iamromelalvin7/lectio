@@ -43,7 +43,8 @@ You can also drop books straight into the library folder in File Explorer: they'
 - **Reading settings** for ebooks: typeface (the book's own, serif or sans), line spacing and margins.
 - **Footnotes** open in a small pop-up instead of jumping away from the page.
 - **Page thumbnails** for PDFs, in the contents panel.
-- **Read aloud** with natural [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) voices, made offline on your computer, or ElevenLabs voices with your own key. Each sentence is marked as it's read; choose the voice and speed, and pause mid-sentence.
+- **Read aloud** with natural [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) voices, made offline on your computer, or ElevenLabs voices with your own key. Each sentence is marked as it's read; choose the voice and speed, and pause mid-sentence. To start somewhere else, select a few words and choose **Read from here**; it works while reading too, and jumps straight there.
+- **Listen** to AI answers: Explain, chapter summaries and Ask answers have a **Listen** button that reads them in your read-aloud voice. Book reading pauses meanwhile.
 - Immersive fullscreen (F11). The bars hide until you need them.
 
 **Highlights**

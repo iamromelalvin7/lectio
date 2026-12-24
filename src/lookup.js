@@ -48,6 +48,10 @@ export const initLookup = options => {
       hideMenu()
       return hooks.removeHighlight(ids)
     }
+    if (e.target.closest('[data-read-from]') && selection) {
+      hooks.readFrom() // takes the selection before the menu closes
+      return hideMenu()
+    }
     const choice = e.target.closest('[data-lookup]')?.dataset.lookup
     if (!choice || !selection) return
     const { text, context } = selection
@@ -69,6 +73,7 @@ export const onSelection = next => {
   if (!selection) return hideMenu()
   const menu = $('sel-menu')
   menu.querySelector('[data-lookup="define"]').hidden = !canDefine(selection.text)
+  menu.querySelector('[data-read-from]').hidden = !hooks.canRead()
   // On an existing highlight the dots recolour it and Remove deletes it.
   menu.querySelector('[data-remove-highlight]').hidden = !selection.highlightId
   for (const dot of menu.querySelectorAll('[data-highlight]')) {
@@ -97,6 +102,7 @@ export const outsideClick = () => {
 }
 
 export const closeLookup = () => {
+  stopListening()
   run++
   current = null
   $('lookup-panel').hidden = true
@@ -115,7 +121,36 @@ const open = (mode, text, context) => {
   else explain(text, context)
 }
 
+// Listen: reads the answer aloud with your read-aloud voice. Press again to stop.
+const SPEAKER_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></svg>'
+const STOP_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg>'
+let listening = null // { stop } for the answer being read
+const stopListening = () => {
+  listening?.stop()
+  listening = null
+}
+const listenButton = node => {
+  const b = el('button', 'lk-btn lk-listen')
+  b.type = 'button'
+  const show = on => {
+    b.innerHTML = `${on ? STOP_ICON : SPEAKER_ICON}<span>${on ? 'Stop' : 'Listen'}</span>`
+    b.setAttribute('aria-pressed', String(on))
+    b.title = on ? 'Stop reading the answer' : 'Read the answer aloud'
+  }
+  show(false)
+  b.addEventListener('click', async () => {
+    if (b.getAttribute('aria-pressed') === 'true') return stopListening()
+    show(true)
+    listening = await hooks.listen(node, (state, message) => {
+      if (state === 'stopped' || state === 'error') show(false)
+      if (state === 'error') b.title = message ?? 'Couldn’t read the answer aloud'
+    })
+  })
+  return b
+}
+
 const body = (...children) => {
+  stopListening()
   $('lookup-body').replaceChildren(...children)
   $('lookup-foot').replaceChildren()
   $('lookup-foot').hidden = true
@@ -165,7 +200,7 @@ const define = async text => {
   foot(el('span', 'lk-credit', 'WordNet dictionary, offline'), explainButton)
 }
 
-const explainFooter = () => foot(el('span', 'lk-credit', 'AI answer from Groq. It can be wrong.'))
+const explainFooter = answer => foot(el('span', 'lk-credit', 'AI answer from Groq. It can be wrong.'), listenButton(answer))
 
 // The Groq key is managed on the Settings page.
 const needsKey = message =>
@@ -175,7 +210,7 @@ const showAnswer = answer => {
   const node = el('div', 'lk-answer')
   node.textContent = answer
   body(node)
-  explainFooter()
+  explainFooter(node)
 }
 
 // fresh: ask again even when this passage already has an answer (Try again).
@@ -208,7 +243,7 @@ const explain = async (text, context, { fresh = false } = {}) => {
       answer.textContent = full.replace(/\*\*(.+?)\*\*/g, '$1').trimStart()
     } else if (event.type === 'done') {
       lastAnswer = { text, context, answer: answer.textContent }
-      explainFooter()
+      explainFooter(answer)
     }
   }
 
@@ -283,7 +318,10 @@ const ask = async (mode, question = null) => {
   const mine = ++run
   const box = $('lookup-body').querySelector('.ask-answer')
   if (!box) return
-  const say = (...nodes) => box.replaceChildren(...nodes)
+  const say = (...nodes) => {
+    stopListening()
+    box.replaceChildren(...nodes)
+  }
   let hasKey = false
   try {
     hasKey = await invoke('ai_key_status')
@@ -315,7 +353,7 @@ const ask = async (mode, question = null) => {
       full += event.text
       answer.textContent = full.replace(/\*\*(.+?)\*\*/g, '$1').trimStart()
     } else if (event.type === 'done') {
-      foot(el('span', 'lk-credit', `AI answer from Groq. It can be wrong.${sent.excerpted ? ' Long chapter: based on excerpts.' : ''}`))
+      foot(el('span', 'lk-credit', `AI answer from Groq. It can be wrong.${sent.excerpted ? ' Long chapter: based on excerpts.' : ''}`), listenButton(answer))
     }
   }
   try {
