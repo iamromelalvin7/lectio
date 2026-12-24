@@ -1,10 +1,14 @@
-import { convertFileSrc } from '@tauri-apps/api/core'
+import { convertFileSrc, invoke } from '@tauri-apps/api/core'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { openUrl } from '@tauri-apps/plugin-opener'
+import { save as saveDialog } from '@tauri-apps/plugin-dialog'
 import { THEMES, onThemeChange, setTheme as setAppTheme } from './appearance.js'
-import { closeLookup, hideMenu, initLookup, isLookupOpen, onSelection, outsideClick } from './lookup.js'
-import { flush, getHighlights, getProgress, saveHighlights, saveProgress, saveSettings, settings } from './store.js'
+import { closeLookup, hideMenu, initLookup, isLookupOpen, onSelection, openAsk, outsideClick } from './lookup.js'
+import { flush, getHighlights, getProgress, getSpeed, logReading, saveHighlights, saveProgress, saveSettings, saveSpeed, settings } from './store.js'
 import { HIGHLIGHT_COLORS } from './highlights.js'
+import { highlightsMarkdown, safeFileName } from './export.js'
+import { FONTS, MARGINS, SPACINGS } from './typography.js'
+import { createSpeaker, loadVoices } from './tts.js'
 
 const $ = id => document.getElementById(id)
 const FONT_MIN = 10
@@ -18,6 +22,14 @@ let onClose = () => {}
 let sliderHeld = false
 let lastQuery = ''
 let pages = 0
+let progressNow = null // the latest position report from the book
+let backSpot = null // { pos, label, back }: where you were before a jump
+let timing = null // { cur, at }: the last page you were on and when you got there
+let lastActive = 0
+let readTimer = 0
+let speaker = null
+let editingNote = null // highlight id whose note is open for editing
+let thumbUrls = []
 
 const el = (tag, className, text) => {
   const node = document.createElement(tag)
@@ -51,17 +63,68 @@ export const initReader = (close, openSettings) => {
       for (const id of ids) engine?.removeHighlight?.(id)
       engine?.clearSelection?.()
     },
+    // Note on a highlight; on plain text it highlights in yellow first.
+    note: chosen => {
+      const id = chosen.highlightId ?? engine?.addHighlight?.('yellow')?.id
+      engine?.clearSelection?.()
+      if (id) openNote(id)
+    },
+    chapterText: async () => engine?.chapterText?.() ?? { chapter: '', text: '' },
   })
+  $('r-ask').addEventListener('click', () => {
+    if (isLookupOpen() && $('r-ask').getAttribute('aria-pressed') === 'true') return closeLookup()
+    togglePanel('search', false)
+    openAsk()
+  })
+  $('tab-pages').addEventListener('click', () => showTab('pages'))
+  $('pages-list').addEventListener('click', e => {
+    const thumb = e.target.closest('[data-page]')
+    if (!thumb || !engine) return
+    rememberSpot()
+    engine.goToPage(thumb.dataset.page)
+    togglePanel('toc', false)
+    engine.focus()
+  })
+  $('r-backspot').addEventListener('click', goBack)
+  $('r-type').addEventListener('click', () => toggleTypeMenu())
+  initTypeMenu()
+  initListen()
+  for (const type of ['keydown', 'pointerdown', 'wheel']) document.addEventListener(type, markActive, { passive: true })
   $('tab-toc').addEventListener('click', () => showTab('toc'))
   $('tab-hl').addEventListener('click', () => showTab('hl'))
   $('hl-list').addEventListener('click', e => {
+    if (e.target.closest('[data-hl-export]')) return exportHighlights()
     const remove = e.target.closest('[data-hl-remove]')
     if (remove) return engine?.removeHighlight?.(remove.dataset.hlRemove)
+    const noteBtn = e.target.closest('[data-hl-note]')
+    if (noteBtn) return openNote(noteBtn.dataset.hlNote)
+    const card = e.target.closest('[data-hl-card]')
+    if (card) return toggleCard(card.dataset.hlCard)
+    if (e.target.closest('[data-note-cancel]')) {
+      editingNote = null
+      return renderHighlights(engine?.highlights() ?? [])
+    }
+    if (e.target.closest('[data-note-save]')) return saveNote()
     const item = e.target.closest('[data-hl]')
     if (!item || !engine) return
     const h = engine.highlights().find(x => x.id === item.dataset.hl)
-    if (h) engine.goToHighlight(h)
+    if (h) {
+      rememberSpot()
+      engine.goToHighlight(h)
+    }
     togglePanel('toc', false)
+  })
+  $('hl-list').addEventListener('keydown', e => {
+    if (!e.target.closest('.hl-editor')) return
+    if (e.key === 'Escape') {
+      e.preventDefault()
+      e.stopPropagation()
+      editingNote = null
+      renderHighlights(engine?.highlights() ?? [])
+    } else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault()
+      saveNote()
+    }
   })
 
   // The wheel works anywhere over the book, not only over the text: margins, the space around
@@ -119,7 +182,10 @@ export const initReader = (close, openSettings) => {
   })
 
   const slider = $('r-slider')
-  slider.addEventListener('pointerdown', () => { sliderHeld = true })
+  slider.addEventListener('pointerdown', () => {
+    sliderHeld = true
+    rememberSpot()
+  })
   slider.addEventListener('input', () => previewPosition(Number(slider.value)))
   slider.addEventListener('change', () => {
     sliderHeld = false
@@ -130,6 +196,7 @@ export const initReader = (close, openSettings) => {
   $('toc-list').addEventListener('click', e => {
     const item = e.target.closest('[data-toc]')
     if (!item || !engine) return
+    rememberSpot()
     engine.goToToc(tocTargets[Number(item.dataset.toc)])
     togglePanel('toc', false)
     engine.focus()
@@ -149,18 +216,38 @@ export const initReader = (close, openSettings) => {
   $('find-prev').addEventListener('click', () => engine?.searchPrev?.())
   $('search-results').addEventListener('click', e => {
     const item = e.target.closest('[data-cfi]')
-    if (item) engine?.goToResult(item.dataset.cfi)
+    if (!item) return
+    rememberSpot()
+    engine?.goToResult(item.dataset.cfi)
   })
 
   document.addEventListener('keydown', handleKey)
   applyTheme()
 }
 
-export const openBook = async next => {
+// jump: { query, part } when the book is opened from a match in the library-wide search.
+export const openBook = async (next, jump = null) => {
   const run = ++openRun
   book = next
   pages = 0
   lastQuery = ''
+  progressNow = null
+  backSpot = null
+  timing = null
+  editingNote = null
+  showBackSpot()
+  $('r-time').textContent = ''
+  $('r-type').hidden = book.format === 'pdf' || book.format === 'cbz'
+  $('tab-pages').hidden = book.format !== 'pdf'
+  showTab('toc')
+  closeTypeMenu()
+  markActive()
+  clearInterval(readTimer)
+  // Reading time counts while the book is open, the window is in front and you've done
+  // something in the last few minutes.
+  readTimer = setInterval(() => {
+    if (book && engine && isActive()) logReading(book.path, READ_TICK)
+  }, READ_TICK)
 
   $('r-title').textContent = book.title
   $('r-chapter').textContent = ''
@@ -193,9 +280,12 @@ export const openBook = async next => {
       renderHighlights(list)
     },
     onPointerDown: () => {
+      markActive()
       outsideClick()
       closeTocOutside(null)
+      closeTypeMenu()
     },
+    onJump: () => rememberSpot(),
     openExternal,
   }
 
@@ -207,6 +297,10 @@ export const openBook = async next => {
     engine = created
     renderToc(engine.toc)
     renderHighlights(engine.highlights())
+    if (jump && engine.jumpToMatch) {
+      rememberSpot()
+      await engine.jumpToMatch(jump)
+    }
   } catch (error) {
     if (run !== openRun) return
     console.error(error)
@@ -216,6 +310,14 @@ export const openBook = async next => {
 
 export const closeBook = async () => {
   openRun++
+  clearInterval(readTimer)
+  speaker?.stop()
+  speaker = null
+  closeTypeMenu()
+  for (const url of thumbUrls) URL.revokeObjectURL(url)
+  thumbUrls = []
+  $('pages-list').replaceChildren()
+  delete $('pages-list').dataset.built
   flush()
   const closing = engine
   engine = null
@@ -238,8 +340,11 @@ const showMessage = (title, detail) => {
 }
 
 const updateProgress = progress => {
+  progressNow = progress
   saveProgress(book.path, { ...progress.save, fraction: progress.fraction, read: progress.read ?? progress.fraction })
   if (!sliderHeld) $('r-slider').value = progress.fraction
+  trackTime(progress)
+  markThumb()
 
   if (progress.chapter != null) $('r-chapter').textContent = progress.chapter
   if (progress.zoom && document.activeElement !== $('font-size')) $('font-size').value = progress.zoom
@@ -265,7 +370,12 @@ const renderPageInput = (page, fraction, lastPage) => {
     input.addEventListener('keydown', e => {
       if (e.key !== 'Enter') return
       const typed = input.value.trim()
-      if (typed) engine?.goToPage(typed)
+      if (typed && typed !== input.dataset.page) {
+        rememberSpot()
+        engine?.goToPage(typed)
+      }
+      // Let go of the box so it follows the page again, even if the book can't take focus.
+      input.blur()
       engine?.focus()
     })
     input.addEventListener('blur', () => { input.value = input.dataset.page })
@@ -294,10 +404,25 @@ const closeTocOutside = target => {
 
 // The contents panel has two tabs: the book's contents and your highlights in it.
 const showTab = tab => {
-  $('tab-toc').setAttribute('aria-selected', String(tab === 'toc'))
-  $('tab-hl').setAttribute('aria-selected', String(tab === 'hl'))
-  $('toc-list').hidden = tab !== 'toc'
-  $('hl-list').hidden = tab !== 'hl'
+  for (const [name, list] of [['toc', 'toc-list'], ['hl', 'hl-list'], ['pages', 'pages-list']]) {
+    $(`tab-${name}`).setAttribute('aria-selected', String(tab === name))
+    $(list).hidden = tab !== name
+  }
+  if (tab === 'pages') buildPages()
+}
+
+const ICON_NOTE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19h4L19 9l-4-4L5 15v4ZM13.5 6.5l4 4"/></svg>'
+const ICON_CARD = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="6.5" width="13" height="11" rx="1.5"/><path d="M7.5 3.5h11a2 2 0 0 1 2 2v9"/></svg>'
+const ICON_X = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg>'
+
+const iconButton = (className, icon, label, data) => {
+  const b = el('button', className)
+  b.type = 'button'
+  b.title = label
+  b.setAttribute('aria-label', label)
+  b.innerHTML = icon
+  Object.assign(b.dataset, data)
+  return b
 }
 
 const renderHighlights = list => {
@@ -306,26 +431,103 @@ const renderHighlights = list => {
     $('hl-list').replaceChildren(el('p', 'panel-empty', 'Select text in the book and pick a colour to highlight it.'))
     return
   }
+  const tools = el('div', 'hl-tools')
+  const exportBtn = el('button', 'text-link', 'Export as Markdown')
+  exportBtn.type = 'button'
+  exportBtn.dataset.hlExport = ''
+  tools.append(el('span', 'hl-sum', `${list.length} ${list.length === 1 ? 'highlight' : 'highlights'}`), exportBtn)
   const ol = el('ol')
   for (const h of list) {
-    const li = el('li')
+    const li = el('li', 'hl-row')
     const button = el('button', 'hl-item')
     button.type = 'button'
     button.dataset.hl = h.id
     button.style.setProperty('--hl', HIGHLIGHT_COLORS[h.color] ?? HIGHLIGHT_COLORS.yellow)
     button.append(el('span', 'hl-text', h.text))
+    if (h.note?.trim() && editingNote !== h.id) button.append(el('span', 'hl-note', h.note.trim()))
     if (h.label) button.append(el('span', 'hl-where', h.label))
-    const remove = el('button', 'hl-remove')
-    remove.type = 'button'
-    remove.dataset.hlRemove = h.id
-    remove.title = 'Remove highlight'
-    remove.setAttribute('aria-label', 'Remove highlight')
-    remove.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7 7 17"/></svg>'
-    li.className = 'hl-row'
-    li.append(button, remove)
+    const actions = el('span', 'hl-actions')
+    actions.append(
+      iconButton('hl-act', ICON_NOTE, h.note?.trim() ? 'Edit note' : 'Add a note', { hlNote: h.id }),
+      iconButton('hl-act', ICON_CARD, h.card ? 'Remove from flashcards' : 'Make a flashcard', { hlCard: h.id }),
+      iconButton('hl-act hl-remove', ICON_X, 'Remove highlight', { hlRemove: h.id }),
+    )
+    actions.querySelector('[data-hl-card]').setAttribute('aria-pressed', String(Boolean(h.card)))
+    li.append(button, actions)
+    if (editingNote === h.id) {
+      const editor = el('div', 'hl-editor')
+      const area = el('textarea', 'hl-input')
+      area.value = h.note ?? ''
+      area.rows = 3
+      area.placeholder = h.card ? 'A question for the front of the flashcard' : 'Your note'
+      area.setAttribute('aria-label', 'Note')
+      const row = el('div', 'hl-editor-row')
+      const cancel = el('button', 'btn', 'Cancel')
+      cancel.type = 'button'
+      cancel.dataset.noteCancel = ''
+      const ok = el('button', 'btn primary', 'Save note')
+      ok.type = 'button'
+      ok.dataset.noteSave = ''
+      row.append(el('span', 'hl-hint', 'Ctrl Enter to save'), cancel, ok)
+      editor.append(area, row)
+      li.append(editor)
+    }
     ol.append(li)
   }
-  $('hl-list').replaceChildren(ol)
+  $('hl-list').replaceChildren(tools, ol)
+  const area = $('hl-list').querySelector('.hl-input')
+  if (area) {
+    area.focus()
+    area.setSelectionRange(area.value.length, area.value.length)
+    area.closest('.hl-row').scrollIntoView({ block: 'nearest' })
+  }
+}
+
+const openNote = id => {
+  editingNote = id
+  togglePanel('toc', true)
+  showTab('hl')
+  renderHighlights(engine?.highlights() ?? [])
+}
+
+const saveNote = () => {
+  const area = $('hl-list').querySelector('.hl-input')
+  const id = editingNote
+  editingNote = null
+  if (id && area) engine?.updateHighlight?.(id, { note: area.value.trim() })
+  else renderHighlights(engine?.highlights() ?? [])
+}
+
+// A highlight can be a flashcard: the note (or the passage with key words hidden) on the
+// front, the passage on the back. Reviewed on the Flashcards page in the library.
+const toggleCard = id => {
+  const h = engine?.highlights().find(x => x.id === id)
+  if (!h) return
+  engine.updateHighlight(id, { card: h.card ? null : { due: Date.now(), interval: 0, ease: 2.5, reps: 0 } })
+}
+
+const exportHighlights = async () => {
+  const list = engine?.highlights() ?? []
+  if (!list.length || !book) return
+  const tools = $('hl-list').querySelector('.hl-tools')
+  const say = text => {
+    tools?.querySelector('.hl-saved')?.remove()
+    tools?.append(el('span', 'hl-saved', text))
+  }
+  try {
+    // In development the end-to-end tests answer the Save dialog themselves.
+    const testPath = import.meta.env.DEV ? window.__lectioExportPath : null
+    const path = testPath ?? await saveDialog({
+      title: 'Export highlights',
+      defaultPath: `${safeFileName(book.title)} highlights.md`,
+      filters: [{ name: 'Markdown', extensions: ['md'] }],
+    })
+    if (!path) return
+    await invoke('save_text', { path, text: highlightsMarkdown(book.title, list) })
+    say(`Saved ${path.split(/[\\/]/).pop()}`)
+  } catch (error) {
+    say(String(error))
+  }
 }
 
 let tocTargets = []
@@ -538,14 +740,289 @@ const initImmersive = () => {
   getCurrentWindow().onResized(syncImmersive)
 }
 
+// ---- Time left and reading time ----
+
+const READ_TICK = 10000
+// Before Lectio has learned your pace: about a minute per ebook page (≈250 words), a minute
+// and a half per PDF page.
+const DEFAULT_PACE = { pdf: 90000, ebook: 60000 }
+
+const markActive = () => { lastActive = performance.now() }
+const isActive = () => document.visibilityState === 'visible' && document.hasFocus() && performance.now() - lastActive < 180000
+
+// Pages here are PDF pages, or foliate's locations in ebooks (about 1,500 characters each).
+const unitsOf = p => {
+  if (book?.format === 'pdf') {
+    return { cur: p.page, total: p.pages, chapterLeft: p.chapterEnd ? p.chapterEnd - p.page + 1 : null }
+  }
+  if (!p.location?.total) return null
+  // foliate reports the rest of the section in minutes of 1,600 characters.
+  return { cur: p.location.current, total: p.location.total, chapterLeft: p.time?.section != null ? (p.time.section * 1600) / 1500 : null }
+}
+
+const formatDuration = ms => {
+  const min = Math.round(ms / 60000)
+  if (min < 1) return 'under a minute'
+  if (min < 60) return `${min} min`
+  const h = Math.floor(min / 60)
+  const m = min % 60
+  return h >= 10 || !m ? `${h} h` : `${h} h ${m} min`
+}
+
+const trackTime = progress => {
+  const u = unitsOf(progress)
+  if (!u) return
+  const now = performance.now()
+  if (timing && u.cur > timing.cur && u.cur - timing.cur <= 3) {
+    const step = u.cur - timing.cur
+    logReading(book.path, 0, step)
+    // Learn your pace from ordinary page turns: not skims (under 3 s) or breaks (over 10 min).
+    const each = (now - timing.at) / step
+    if (each > 3000 && each < 600000) {
+      const old = getSpeed(book.path)
+      saveSpeed(book.path, old ? old * 0.8 + each * 0.2 : each)
+    }
+  }
+  timing = { cur: u.cur, at: now }
+  markActive()
+  const pace = getSpeed(book.path) ?? DEFAULT_PACE[book.format === 'pdf' ? 'pdf' : 'ebook']
+  const inBook = Math.max(0, u.total - u.cur) * pace
+  const inChapter = u.chapterLeft != null ? Math.max(0, u.chapterLeft) * pace : null
+  $('r-time').textContent = inChapter != null
+    ? `${formatDuration(inChapter)} left in chapter · ${formatDuration(inBook)} in book`
+    : `${formatDuration(inBook)} left in book`
+}
+
+// ---- Back to where I was ----
+
+const spotLabel = () => {
+  if (!progressNow) return ''
+  if (progressNow.page != null && progressNow.page !== '–') return `p. ${progressNow.page}`
+  return `${Math.round((progressNow.fraction ?? 0) * 100)}%`
+}
+
+const rememberSpot = () => {
+  const pos = engine?.position?.()
+  if (!pos) return
+  backSpot = { pos, label: spotLabel(), back: true }
+  showBackSpot()
+}
+
+const showBackSpot = () => {
+  const chip = $('r-backspot')
+  chip.hidden = !backSpot
+  if (!backSpot) return
+  chip.textContent = `${backSpot.back ? 'Back to' : 'Return to'} ${backSpot.label}`
+  chip.title = backSpot.back ? 'Go back to where you were before the jump' : 'Go back to the page you jumped to'
+}
+
+// Going back keeps the page you left, so you can return to it with the same button.
+const goBack = () => {
+  if (!backSpot || !engine) return
+  const target = backSpot
+  const here = engine.position?.()
+  backSpot = here ? { pos: here, label: spotLabel(), back: !target.back } : null
+  engine.goToPosition(target.pos)
+  showBackSpot()
+  engine.focus()
+}
+
+// ---- Reading settings (typeface, spacing, margins) ----
+
+const TYPE_CHOICES = {
+  fontFamily: { values: Object.entries(FONTS), current: () => settings.fontFamily ?? 'book' },
+  lineHeight: { values: SPACINGS.map(([v, label]) => [String(v), label]), current: () => String(settings.lineHeight ?? 1.6) },
+  margins: { values: Object.entries(MARGINS), current: () => settings.margins ?? 'normal' },
+}
+
+const initTypeMenu = () => {
+  for (const seg of $('type-menu').querySelectorAll('[data-type]')) {
+    const key = seg.dataset.type
+    for (const [value, label] of TYPE_CHOICES[key].values) {
+      const b = el('button', 'type-opt', label)
+      b.type = 'button'
+      b.setAttribute('role', 'radio')
+      b.dataset.value = value
+      if (key === 'fontFamily' && value !== 'book') b.style.fontFamily = value === 'serif' ? 'var(--serif)' : 'var(--sans)'
+      b.addEventListener('click', () => {
+        const chosen = key === 'lineHeight' ? Number(value) : value
+        saveSettings({ [key]: chosen })
+        engine?.setTypography?.({ [key]: chosen })
+        markType()
+      })
+      seg.append(b)
+    }
+  }
+  markType()
+  document.addEventListener('pointerdown', e => {
+    if (!e.target.closest('#type-menu, #r-type')) closeTypeMenu()
+  })
+}
+
+const markType = () => {
+  for (const seg of $('type-menu').querySelectorAll('[data-type]')) {
+    const current = TYPE_CHOICES[seg.dataset.type].current()
+    for (const b of seg.children) b.setAttribute('aria-checked', String(b.dataset.value === current))
+  }
+}
+
+const toggleTypeMenu = (force) => {
+  const menu = $('type-menu')
+  const open = force ?? menu.hidden
+  menu.hidden = !open
+  $('r-type').setAttribute('aria-expanded', String(open))
+  if (!open) return
+  markType()
+  // Under its button, kept inside the window.
+  const b = $('r-type').getBoundingClientRect()
+  const body = $('reader').querySelector('.r-body').getBoundingClientRect()
+  const width = menu.offsetWidth
+  menu.style.left = `${Math.max(8, Math.min(body.width - width - 8, b.left + b.width / 2 - width / 2 - body.left))}px`
+}
+
+const closeTypeMenu = () => {
+  if (!$('type-menu').hidden) toggleTypeMenu(false)
+}
+
+// ---- Read aloud ----
+
+const initListen = () => {
+  $('r-listen').addEventListener('click', toggleListen)
+  $('tts-play').addEventListener('click', () => {
+    if (!speaker) return
+    if (speaker.state === 'playing') speaker.pause()
+    else speaker.play()
+  })
+  $('tts-stop').addEventListener('click', () => speaker?.stop())
+  $('tts-voice').addEventListener('change', e => {
+    saveSettings({ ttsVoice: e.target.value })
+    speaker?.update({ voice: e.target.value })
+  })
+  $('tts-rate').addEventListener('change', e => {
+    const rate = Number(e.target.value)
+    saveSettings({ ttsRate: rate })
+    speaker?.update({ rate })
+  })
+}
+
+const fillVoices = list => {
+  const select = $('tts-voice')
+  // English voices first, then the rest; Windows lists "Microsoft David", "Microsoft Zira" and so on.
+  const sorted = [...list].sort((a, b) => Number(!a.lang.startsWith('en')) - Number(!b.lang.startsWith('en')) || a.name.localeCompare(b.name))
+  select.replaceChildren(...sorted.map(v => {
+    const o = document.createElement('option')
+    o.value = v.voiceURI
+    o.textContent = v.name.replace(/^Microsoft /, '').replace(/ - .*$/, '')
+    return o
+  }))
+  const chosen = sorted.find(v => v.voiceURI === settings.ttsVoice) ?? sorted.find(v => v.default) ?? sorted[0]
+  if (chosen) select.value = chosen.voiceURI
+  $('tts-rate').value = String(settings.ttsRate ?? 1)
+  return chosen?.voiceURI
+}
+
+const toggleListen = async () => {
+  if (speaker && speaker.state !== 'stopped') return speaker.stop()
+  if (!engine?.speech) return
+  const list = await loadVoices()
+  if (!list.length) {
+    $('r-listen').title = 'No voices are installed in Windows (Settings › Time & language › Speech)'
+    return
+  }
+  const voice = fillVoices(list)
+  speaker = createSpeaker(engine.speech, {
+    voice,
+    rate: settings.ttsRate ?? 1,
+    volume: settings.ttsVolume ?? 1,
+    onState: syncListen,
+  })
+  speaker.play()
+}
+
+const syncListen = state => {
+  $('tts-bar').hidden = state === 'stopped'
+  $('r-listen').setAttribute('aria-pressed', String(state !== 'stopped'))
+  const play = $('tts-play')
+  play.classList.toggle('is-paused', state === 'paused')
+  const label = state === 'paused' ? 'Resume' : 'Pause'
+  play.setAttribute('aria-label', label)
+  play.title = label
+}
+
+// ---- Page thumbnails (PDFs) ----
+
+let thumbObserver = null
+
+const buildPages = async () => {
+  const list = $('pages-list')
+  if (!engine?.renderThumb) return
+  if (list.dataset.built === String(openRun)) return markThumb(true)
+  const run = openRun
+  list.dataset.built = String(run)
+  const ratio = await engine.pageRatio().catch(() => 1.3)
+  if (run !== openRun) return
+  thumbObserver?.disconnect()
+  thumbObserver = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      const thumb = entry.target
+      if (!entry.isIntersecting || thumb.dataset.drawn) continue
+      thumb.dataset.drawn = 'true'
+      const canvas = document.createElement('canvas')
+      engine?.renderThumb(Number(thumb.dataset.page), canvas)
+        .then(() => new Promise(resolve => canvas.toBlob(resolve, 'image/jpeg', 0.72)))
+        .then(blob => {
+          if (!blob || run !== openRun) return
+          const url = URL.createObjectURL(blob)
+          thumbUrls.push(url)
+          const img = thumb.querySelector('img')
+          img.src = url
+          img.hidden = false
+        })
+        .catch(() => { delete thumb.dataset.drawn })
+    }
+  }, { root: list, rootMargin: '400px 0px' })
+  const grid = el('ol', 'page-grid')
+  for (let n = 1; n <= engine.pages; n++) {
+    const li = el('li')
+    const b = el('button', 'page-thumb')
+    b.type = 'button'
+    b.dataset.page = String(n)
+    b.setAttribute('aria-label', `Page ${n}`)
+    const frame = el('span', 'thumb-frame')
+    frame.style.aspectRatio = `1 / ${ratio}`
+    const img = el('img')
+    img.alt = ''
+    img.hidden = true
+    frame.append(img)
+    b.append(frame, el('span', 'thumb-num', String(n)))
+    li.append(b)
+    grid.append(li)
+    thumbObserver.observe(b)
+  }
+  list.replaceChildren(grid)
+  markThumb(true)
+}
+
+const markThumb = (scroll = false) => {
+  const list = $('pages-list')
+  if (list.hidden || !progressNow?.page) return
+  for (const b of list.querySelectorAll('[aria-current]')) b.removeAttribute('aria-current')
+  const current = list.querySelector(`[data-page="${progressNow.page}"]`)
+  current?.setAttribute('aria-current', 'page')
+  if (scroll) current?.scrollIntoView({ block: 'center' })
+}
+
 const handleKey = async e => {
   if ($('reader').hidden) return
+  markActive()
   const typing = e.target?.closest?.('input, textarea, [contenteditable]')
   const mod = e.ctrlKey || e.metaKey
 
   if (e.key === 'Escape') {
     e.preventDefault()
     if (!$('sel-menu').hidden) hideMenu()
+    else if (engine?.closePopup?.()) {} // a footnote pop-up
+    else if (!$('type-menu').hidden) closeTypeMenu()
     else if (isLookupOpen()) closeLookup()
     else if (!$('search-panel').hidden) togglePanel('search', false)
     else if (!$('toc-panel').hidden) togglePanel('toc', false)

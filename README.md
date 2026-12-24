@@ -25,36 +25,52 @@ The installer isn't code-signed, so Windows SmartScreen may warn you the first t
 **Library**
 - Automatic categories, with a sidebar you can collapse to an icon rail.
 - Search, covers, progress bars and an optional "group series" view.
+- **Continue reading** at the top, and sorting by title, author, recently read or progress.
+- **Search inside your books:** the library search also finds words in the text of every book, and opens the book at the match. Lectio indexes your books in the background, on your computer.
+- Mark a book **Finished** from its details (right-click or ⋯). Finished books get their own shelf.
 
 **Reading**
 - Two-page, one-page or continuous-scroll layouts, for ebooks and PDFs.
 - Text size or PDF zoom: type any value, or step through sizes.
 - Go to any page by typing its number.
 - Contents panel, search inside the book, bookmarks.
+- **Time left** in the chapter and the book, learnt from how fast you read.
+- **Back to where you were:** after jumping to another page (contents, a link, search, the slider), a button takes you back, and then forward again.
+- **Reading settings** for ebooks: typeface (the book's own, serif or sans), line spacing and margins.
+- **Footnotes** open in a small pop-up instead of jumping away from the page.
+- **Page thumbnails** for PDFs, in the contents panel.
+- **Read aloud** with the voices built into Windows, marking each sentence as it's read. Choose the voice and speed.
 - Immersive fullscreen (F11). The bars hide until you need them.
 
 **Highlights**
 - Four highlight colours in every format, including PDFs.
 - Recolour or remove a highlight by selecting it again.
 - A highlights list for each book, with jump-to and delete.
+- **Notes** on any highlight.
+- **Export** a book's highlights and notes to a Markdown file.
+- **Flashcards:** turn a highlight into a card, then review the cards that are due. Cards come back on a spaced schedule (Again, Hard, Good, Easy). A card asks your note as a question, or hides key words of the passage.
 
-**Look up words**
+**Reading stats**
+- Time read today, this week and in all, your daily streak, a 14-day chart and time per book. Counted only while the book is in front of you.
+
+**Look up and ask**
 - **Define:** offline dictionary definitions from WordNet. Nothing leaves your computer.
 - **Explain:** an AI explanation of the selected passage, streamed from Groq (optional, see below).
+- **Ask this chapter:** summarise the chapter you're reading, or ask a question about it (Groq, optional).
 
 **Themes**
 - Six themes: Parchment, Chalk and Sepia (light); Midnight, Graphite and Black (dark).
 - The light/dark toggle switches between the light and dark theme you picked.
 - The custom title bar follows the theme.
 
-## AI explanations (optional)
+## AI features (optional)
 
-**Explain** uses Groq, which has a free tier.
+**Explain**, **Summarise this chapter** and **Ask** use Groq, which has a free tier. Long chapters are sent as evenly spaced excerpts so they stay within the free limits.
 
 1. Create a key at [console.groq.com/keys](https://console.groq.com/keys).
 2. In Lectio, open **Settings → AI explanations** and paste the key.
 
-The key is stored in Windows Credential Manager, not in a file, and is only sent to Groq. Everything else in Lectio works without a key.
+The key is stored in Windows Credential Manager, not in a file, and is only sent to Groq, with the passage or chapter you asked about. Everything else in Lectio works without a key.
 
 ## Keyboard
 
@@ -66,6 +82,7 @@ The key is stored in Windows Credential Manager, not in a file, and is only sent
 | Search in book | Ctrl F |
 | Contents | T |
 | Fullscreen | F11 |
+| Save a note | Ctrl Enter |
 | Close a panel or the book | Esc |
 
 ## Building from source
@@ -75,8 +92,18 @@ You need [Node.js](https://nodejs.org) 20+ and [Rust](https://rustup.rs), plus t
 ```sh
 npm install
 npm run tauri dev      # run the app with hot reload
-npm test               # category classifier tests
+npm test               # unit tests (categories, flashcards, export)
 npm run tauri build    # build the NSIS installer into src-tauri/target/release/bundle/nsis
+```
+
+**End-to-end tests** drive the real app through WebView2's debugging port. They save your library state first and put it back afterwards, and read-aloud runs muted.
+
+```sh
+# terminal 1 (Git Bash)
+WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=9223" npm run tauri dev
+# terminal 2
+npx playwright install chromium   # once
+npm run test:e2e                  # LECTIO_E2E_AI=1 also runs the Groq tests (uses your key)
 ```
 
 **Built with:**

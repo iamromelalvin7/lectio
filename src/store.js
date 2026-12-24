@@ -12,6 +12,9 @@ state.books ??= {}
 state.meta ??= {}
 state.coverless ??= {}
 state.highlights ??= {}
+state.stats ??= {}
+state.stats.days ??= {} // 'YYYY-MM-DD' → { ms, pages }
+state.stats.books ??= {} // path → { ms, pages, last }
 state.ui = { expanded: [], groupSeries: true, ...state.ui }
 state.settings = { theme: 'paper', fontSize: 18, layout: 'spread', ...state.settings }
 delete state.settings.pageTurnEffect // from a removed option
@@ -70,7 +73,7 @@ export const saveMeta = (path, patch) => {
 // A moved file keeps its reading position and details under its new path.
 export const renamePath = (from, to) => {
   if (from === to) return
-  for (const table of [state.books, state.meta, state.highlights]) {
+  for (const table of [state.books, state.meta, state.highlights, state.stats.books]) {
     if (table[from]) {
       table[to] = table[from]
       delete table[from]
@@ -92,5 +95,62 @@ export const ui = state.ui
 
 export const saveUi = patch => {
   Object.assign(state.ui, patch)
+  persist()
+}
+
+// Finished: marked by you, or reached the end of the book.
+export const isFinished = path => {
+  const b = state.books[path]
+  return Boolean(b?.finished) || Math.min(1, b?.read ?? b?.fraction ?? 0) >= 0.995
+}
+
+export const setFinished = (path, finished) => {
+  const b = { ...state.books[path] }
+  if (finished) b.finished = true
+  else {
+    delete b.finished
+    // Unmarking a book read to the end keeps it out of Finished too.
+    if ((b.read ?? 0) >= 0.995) b.read = 0.99
+  }
+  state.books[path] = b
+  persist()
+}
+
+// How long you take per page (ms), learned per book while you read.
+export const getSpeed = path => state.books[path]?.msPerPage
+
+export const saveSpeed = (path, msPerPage) => {
+  if (!state.books[path]) return
+  state.books[path].msPerPage = Math.round(msPerPage)
+  persist()
+}
+
+const dayKey = (date = new Date()) =>
+  `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
+
+export { dayKey }
+
+// Time spent reading and pages turned, per day and per book.
+export const logReading = (path, ms, pages = 0) => {
+  const day = (state.stats.days[dayKey()] ??= { ms: 0, pages: 0 })
+  day.ms += ms
+  day.pages += pages
+  const b = (state.stats.books[path] ??= { ms: 0, pages: 0 })
+  b.ms += ms
+  b.pages += pages
+  b.last = Date.now()
+  persist()
+}
+
+export const readingStats = () => state.stats
+
+// Every book's highlights, for flashcards.
+export const allHighlights = () => state.highlights
+
+export const updateHighlight = (path, id, patch) => {
+  const list = state.highlights[path]
+  const h = list?.find(x => x.id === id)
+  if (!h) return
+  Object.assign(h, patch)
   persist()
 }

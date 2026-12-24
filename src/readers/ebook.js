@@ -1,18 +1,39 @@
 import 'foliate-js/view.js'
 import { Overlayer } from 'foliate-js/overlayer.js'
+import { FootnoteHandler } from 'foliate-js/footnotes.js'
+import serifFont from '@fontsource-variable/newsreader/files/newsreader-latin-opsz-normal.woff2?url'
+import serifItalic from '@fontsource-variable/newsreader/files/newsreader-latin-opsz-italic.woff2?url'
+import sansFont from '@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-400-normal.woff2?url'
+import sansBold from '@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-600-normal.woff2?url'
 import { HIGHLIGHT_COLORS, newId } from '../highlights.js'
 import { themeById } from '../themes.js'
+import { sentencesIn } from '../tts.js'
+import { COLUMN } from '../typography.js'
 
-const bookCSS = ({ theme, fontSize }) => {
+
+const absolute = url => new URL(url, location.href).href
+const fontFaces = `
+  @font-face { font-family: 'Lectio Serif'; src: url('${absolute(serifFont)}') format('woff2'); font-weight: 200 800; font-style: normal; }
+  @font-face { font-family: 'Lectio Serif'; src: url('${absolute(serifItalic)}') format('woff2'); font-weight: 200 800; font-style: italic; }
+  @font-face { font-family: 'Lectio Sans'; src: url('${absolute(sansFont)}') format('woff2'); font-weight: 400; }
+  @font-face { font-family: 'Lectio Sans'; src: url('${absolute(sansBold)}') format('woff2'); font-weight: 600 800; }
+`
+const FAMILY = { serif: "'Lectio Serif', Georgia, serif", sans: "'Lectio Sans', 'Segoe UI', sans-serif" }
+
+export const bookCSS = ({ theme, fontSize, fontFamily = 'book', lineHeight = 1.6 }) => {
   const { book: t, dark } = themeById(theme)
+  const family = FAMILY[fontFamily]
   return `
+    ${fontFaces}
     html { color-scheme: ${dark ? 'dark' : 'light'}; }
     html, body { color: ${t.fg} !important; background: ${t.bg} !important; }
     html { font-size: ${fontSize}px !important; }
-    p, li, blockquote, dd, div:not(:has(*)) { font-size: 1rem !important; line-height: 1.6; }
+    p, li, blockquote, dd, div:not(:has(*)) { font-size: 1rem !important; line-height: ${lineHeight} !important; }
+    ${family ? `body, p, li, blockquote, dd, div, span, td, h1, h2, h3, h4, h5, h6 { font-family: ${family} !important; }` : ''}
     a:link, a:visited { color: ${t.link}; }
     img, svg { max-width: 100%; }
     pre { white-space: pre-wrap !important; }
+    ::highlight(lectio-tts) { background-color: rgba(201, 166, 107, 0.42); color: inherit; }
     ${dark ? 'img { filter: brightness(.85); }' : ''}
   `
 }
@@ -69,7 +90,7 @@ const contextOf = range => {
   return text
 }
 
-export const createEbookEngine = async (stage, { url, book, saved, settings, onProgress, onSearchStatus, onKey, onSelect, onPointerDown, openExternal, highlights: savedHighlights = [], onHighlightsChange }) => {
+export const createEbookEngine = async (stage, { url, book, saved, settings, onProgress, onSearchStatus, onKey, onSelect, onPointerDown, onJump, openExternal, highlights: savedHighlights = [], onHighlightsChange }) => {
   const res = await fetch(url)
   if (!res.ok) throw new Error(`Could not read the file (${res.status})`)
   const blob = await res.blob()
@@ -86,7 +107,7 @@ export const createEbookEngine = async (stage, { url, book, saved, settings, onP
   const renderer = view.renderer
   renderer.setAttribute('margin', '44px')
   renderer.setAttribute('gap', '7%')
-  renderer.setAttribute('max-inline-size', '680px')
+  renderer.setAttribute('max-inline-size', COLUMN[settings.margins] ?? COLUMN.normal)
   const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)').matches
 
   // Turn a page. Closing the book mid-turn leaves foliate finishing a turn on a removed page;
@@ -122,8 +143,64 @@ export const createEbookEngine = async (stage, { url, book, saved, settings, onP
     gutter.hidden = !(layout === 'spread' && renderer.heads?.length === 2)
   }
 
-  const style = { theme: settings.theme, fontSize: settings.fontSize }
-  const applyStyle = () => renderer.setStyles?.(bookCSS(style))
+  const style = { theme: settings.theme, fontSize: settings.fontSize, fontFamily: settings.fontFamily ?? 'book', lineHeight: settings.lineHeight ?? 1.6 }
+  const applyStyle = () => {
+    renderer.setStyles?.(bookCSS(style))
+    footnoteView?.renderer?.setStyles?.(bookCSS(style))
+  }
+
+  // Footnotes open in a small pop-up over the page instead of jumping to the end of the book.
+  let footnoteView = null
+  const popup = document.createElement('div')
+  popup.className = 'footnote-pop'
+  popup.setAttribute('role', 'dialog')
+  popup.setAttribute('aria-label', 'Footnote')
+  popup.hidden = true
+  popup.innerHTML = '<div class="fn-head"><span class="fn-type">Note</span><button type="button" class="icon-btn fn-close" title="Close (Esc)" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div><div class="fn-body"></div>'
+  stage.append(popup)
+  const closeFootnote = () => {
+    if (popup.hidden) return false
+    popup.hidden = true
+    footnoteView?.close?.()
+    footnoteView?.remove()
+    footnoteView = null
+    return true
+  }
+  popup.querySelector('.fn-close').addEventListener('click', closeFootnote)
+  const footnotes = new FootnoteHandler()
+  footnotes.addEventListener('before-render', ({ detail: { view: v } }) => {
+    closeFootnote()
+    footnoteView = v
+    v.className = 'footnote-view'
+    v.addEventListener('link', e => {
+      e.preventDefault()
+      const href = e.detail.a?.href
+      if (/^(https?|mailto):/i.test(href ?? '')) openExternal(href)
+    })
+    popup.querySelector('.fn-body').replaceChildren(v)
+    popup.hidden = false
+    v.renderer.setAttribute('flow', 'scrolled')
+    v.renderer.setAttribute('margin', '0px')
+    v.renderer.setAttribute('gap', '6%')
+    v.renderer.setStyles?.(bookCSS(style))
+  })
+  footnotes.addEventListener('render', ({ detail: { view: v, type } }) => {
+    popup.querySelector('.fn-type').textContent =
+      { footnote: 'Footnote', endnote: 'Endnote', note: 'Note', definition: 'Definition', biblioentry: 'Reference' }[type] ?? 'Note'
+    // Size the pop-up to the note, up to half the page.
+    const doc = v.renderer.getContents?.()[0]?.doc
+    const fit = () => {
+      const height = Math.min(doc?.documentElement?.scrollHeight ?? 160, stage.clientHeight * 0.5)
+      v.style.height = `${Math.max(48, height)}px`
+    }
+    requestAnimationFrame(fit)
+  })
+  view.addEventListener('link', e => {
+    const shown = footnotes.handle(view.book, e)
+    if (shown) return shown.catch(error => console.error('footnote', error))
+    // An ordinary link inside the book is a jump: remember where you were.
+    if (!/^(https?|mailto):/i.test(e.detail.href ?? '')) onJump?.()
+  })
   applyStyle()
 
   view.book.transformTarget?.addEventListener('data', ({ detail }) => {
@@ -174,7 +251,7 @@ export const createEbookEngine = async (stage, { url, book, saved, settings, onP
   view.addEventListener('relocate', ({ detail }) => {
     onSelect?.(null)
     const { fraction = 0, tocItem, cfi, location, pageItem } = detail
-    here = { fraction, chapter: tocItem?.label?.trim() ?? '' }
+    here = { fraction, chapter: tocItem?.label?.trim() ?? '', range: detail.range, index: detail.section?.current }
     // Page numbers: the printed ones if the book lists them, else foliate's locations.
     const pageNumbers = pageList
       ? { page: pageItem?.label ?? '–', pages: pageList.length, lastPage: pageList.at(-1).label }
@@ -184,6 +261,7 @@ export const createEbookEngine = async (stage, { url, book, saved, settings, onP
       fraction,
       chapter: tocItem?.label?.trim() ?? '',
       location,
+      time: detail.time,
       ...pageNumbers,
       save: isText ? { fraction } : { cfi },
     })
@@ -248,7 +326,10 @@ export const createEbookEngine = async (stage, { url, book, saved, settings, onP
         rect: { left: frame.left + r.left, right: frame.left + r.right, top: frame.top + r.top, bottom: frame.top + r.bottom },
       })
     }
-    doc.addEventListener('pointerdown', () => onPointerDown?.())
+    doc.addEventListener('pointerdown', e => {
+      if (!e.target.closest?.('a[href]')) closeFootnote()
+      onPointerDown?.()
+    })
     doc.addEventListener('pointerup', () => requestAnimationFrame(reportSelection))
     doc.addEventListener('keyup', e => e.shiftKey && reportSelection())
     doc.addEventListener('selectionchange', () => {
@@ -303,12 +384,69 @@ export const createEbookEngine = async (stage, { url, book, saved, settings, onP
       if (Number.isFinite(n) && total) view.goToFraction(Math.min(total - 1, Math.max(0, n - 1)) / total)
     },
     goToToc: target => view.goTo(target),
+    // Where you are now, to come back to after a jump.
+    position: () => (isText ? { fraction: here.fraction } : view.lastLocation?.cfi ? { cfi: view.lastLocation.cfi } : null),
+    goToPosition: p => (p.cfi ? view.goTo(p.cfi) : view.goToFraction(p.fraction ?? 0)),
+    closePopup: closeFootnote,
+    setTypography: ({ fontFamily, lineHeight, margins }) => {
+      if (fontFamily) style.fontFamily = fontFamily
+      if (lineHeight) style.lineHeight = lineHeight
+      if (margins) renderer.setAttribute('max-inline-size', COLUMN[margins] ?? COLUMN.normal)
+      applyStyle()
+    },
+    // The text of the chapter you're in (the book's current section), for AI summaries.
+    chapterText: async () => {
+      const doc = renderer.getContents?.()[0]?.doc
+      return { chapter: here.chapter, text: clean(doc?.body?.innerText ?? doc?.body?.textContent ?? '') }
+    },
+    // Read aloud: sentences from the top of the visible page, then section by section.
+    speech: {
+      start: () => {
+        const { doc, index } = renderer.getContents?.()[0] ?? {}
+        if (!doc) return null
+        return { win: doc.defaultView, index, sentences: sentencesIn(doc.body, { from: here.range }) }
+      },
+      next: async current => {
+        const index = (current?.index ?? -1) + 1
+        if (index >= view.book.sections.length) return null
+        await view.goTo(index)
+        const contents = renderer.getContents?.().find(c => c.index === index) ?? renderer.getContents?.()[0]
+        if (!contents?.doc) return null
+        return { win: contents.doc.defaultView, index: contents.index, sentences: sentencesIn(contents.doc.body) }
+      },
+      // Turn to the page with this sentence when it's off screen.
+      reveal: async (range, index) => {
+        const frame = range.startContainer.ownerDocument.defaultView.frameElement?.getBoundingClientRect()
+        const r = range.getBoundingClientRect()
+        const box = stage.getBoundingClientRect()
+        if (frame) {
+          const x = frame.left + r.left + r.width / 2
+          const y = frame.top + r.top + r.height / 2
+          if (x >= box.left && x <= box.right && y >= box.top && y <= box.bottom) return
+        }
+        await view.goTo(view.getCFI(index, range)).catch(() => {})
+      },
+    },
+    // Opened from a library-wide search: go to the first match in that part of the book.
+    jumpToMatch: async ({ query, part }) => {
+      for await (const result of view.search({ query, index: part })) {
+        if (result === 'done') break
+        const first = result.subitems?.[0] ?? (result.cfi ? result : null)
+        if (first?.cfi) {
+          await view.goTo(first.cfi)
+          return true
+        }
+      }
+      await view.goTo(part).catch(() => {})
+      return false
+    },
     highlights: () => highlights,
     addHighlight: color => {
       if (!picked) return
       const h = {
         id: newId(),
         cfi: view.getCFI(picked.index, picked.range),
+        note: '',
         color,
         text: picked.text.slice(0, 600),
         label: here.chapter,
@@ -319,6 +457,13 @@ export const createEbookEngine = async (stage, { url, book, saved, settings, onP
       view.addAnnotation(annotation(h))
       picked.doc.getSelection()?.removeAllRanges()
       picked = null
+      changed()
+      return h
+    },
+    updateHighlight: (id, patch) => {
+      const h = highlights.find(x => x.id === id)
+      if (!h) return
+      Object.assign(h, patch)
       changed()
     },
     recolorHighlight: (id, color) => {
@@ -373,6 +518,7 @@ export const createEbookEngine = async (stage, { url, book, saved, settings, onP
     focus: () => view.focus(),
     destroy: async () => {
       closed = true
+      closeFootnote()
       searchRun++
       view.close?.()
       view.remove()

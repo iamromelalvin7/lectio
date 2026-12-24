@@ -4,7 +4,9 @@ import { classify, extractTags } from './classify.js'
 import { onThemeChange } from './appearance.js'
 import { refreshThemeGroup, renderSettings } from './settings.js'
 import { groupSeries, parseSeries } from './series.js'
-import { getMeta, getProgress, recentPaths, renamePath, saveMeta, saveUi, ui } from './store.js'
+import { allHighlights, dayKey, getMeta, getProgress, isFinished, readingStats, recentPaths, renamePath, saveMeta, saveUi, setFinished, ui, updateHighlight } from './store.js'
+import { GRADES, cardFront, describeGap, isDue, schedule } from './cards.js'
+import { indexProgress, onIndexChange, searchText, syncIndex } from './indexer.js'
 import { TAXONOMY, UNCATEGORISED, categoryIcon, categoryRank, findCategory, iconSvg, subcategoryRank } from './taxonomy.js'
 
 const $ = id => document.getElementById(id)
@@ -58,8 +60,9 @@ export const initLibrary = open => {
   $('genre-nav').addEventListener('click', e => {
     const chevron = e.target.closest('[data-toggle]')
     if (chevron) return toggleExpanded(chevron.dataset.toggle)
-    const link = e.target.closest('[data-cat], [data-all]')
+    const link = e.target.closest('[data-cat], [data-all], [data-finished]')
     if (!link) return
+    if (link.dataset.finished != null) return select({ finished: true })
     select(link.dataset.all != null ? {} : { category: link.dataset.cat, subcategory: link.dataset.sub })
   })
   $('genre-nav').addEventListener('keydown', navKeys)
@@ -75,6 +78,11 @@ export const initLibrary = open => {
   })
 
   $('shelf-body').addEventListener('click', e => {
+    const textHit = e.target.closest('[data-text-open]')
+    if (textHit) return onOpen(byPath.get(textHit.dataset.textOpen), { query, part: Number(textHit.dataset.part) })
+    const grade = e.target.closest('[data-grade]')
+    if (grade) return gradeCard(Number(grade.dataset.grade))
+    if (e.target.closest('[data-reveal]')) return revealCard()
     const more = e.target.closest('.more-btn')
     if (more) return openMoveDialog(byPath.get(more.dataset.path))
     const heading = e.target.closest('[data-goto]')
@@ -99,6 +107,16 @@ export const initLibrary = open => {
   })
 
   $('open-settings').addEventListener('click', () => showSettings())
+  $('open-stats').addEventListener('click', () => openPage({ stats: true }))
+  $('open-cards').addEventListener('click', () => openPage({ cards: true }))
+  $('sort-select').value = ui.sort ?? 'title'
+  $('sort-select').addEventListener('change', e => {
+    saveUi({ sort: e.target.value })
+    render()
+  })
+  onIndexChange(() => {
+    if (query && !$('library').hidden) renderTextStatus()
+  })
   onThemeChange(() => {
     if (selection.settings && !query) refreshThemeGroup($('shelf-body'))
   })
@@ -121,6 +139,7 @@ export const refresh = async ({ force = false } = {}) => {
     library = next
     byPath = new Map(next.books.map(b => [b.path, b]))
     render()
+    syncIndex(next.books.filter(b => b.category)).catch(error => console.warn('index', error))
   }
   autoSort()
 }
@@ -144,7 +163,16 @@ const setSideCollapsed = collapsed => {
   renderNav()
 }
 
-export const showSettings = () => select({ settings: true })
+// Settings, stats and flashcards are pages of their own: opening one clears the search.
+const openPage = next => {
+  if (query) {
+    query = ''
+    $('search').value = ''
+  }
+  select(next)
+}
+
+export const showSettings = () => openPage({ settings: true })
 
 const select = next => {
   selection = next
@@ -192,13 +220,18 @@ export const render = () => {
 
   renderNav(tree)
   renderHead()
+  syncDue()
 
   const body = $('shelf-body')
   body.replaceChildren()
-  const settingsOpen = Boolean(selection.settings) && !query
-  $('open-settings').toggleAttribute('aria-current', settingsOpen)
-  $('shelf').classList.toggle('is-settings', settingsOpen)
-  if (settingsOpen) return renderSettings(body, { root: library.root })
+  const page = query ? null : selection.settings ? 'settings' : selection.stats ? 'stats' : selection.cards ? 'cards' : null
+  $('open-settings').toggleAttribute('aria-current', page === 'settings')
+  $('open-stats').toggleAttribute('aria-current', page === 'stats')
+  $('open-cards').toggleAttribute('aria-current', page === 'cards')
+  $('shelf').classList.toggle('is-settings', Boolean(page))
+  if (page === 'settings') return renderSettings(body, { root: library.root })
+  if (page === 'stats') return renderStats(body)
+  if (page === 'cards') return renderCards(body)
 
   if (!library.exists) {
     body.append(emptyState('There is no Book Library folder yet.',
@@ -212,6 +245,16 @@ export const render = () => {
   }
 
   if (query) return renderSearch(body, tree)
+
+  if (selection.finished) {
+    const done = library.books.filter(b => isFinished(b.path))
+    if (!done.length) {
+      body.append(emptyState('No finished books yet.', 'Books you read to the end show up here. You can also mark a book as finished from its ⋯ menu.'))
+      return
+    }
+    body.append(grid(done, { flat: true }))
+    return
+  }
 
   if (selection.series) {
     const group = groupSeries(scopeBooks()).get(selection.series)
@@ -239,9 +282,9 @@ export const render = () => {
 
   const recent = recentPaths()
     .map(path => byPath.get(path))
-    .filter(book => book && readFraction(book.path) < 0.995)
+    .filter(book => book && !isFinished(book.path))
     .slice(0, 6)
-  if (recent.length) body.append(section('Continue reading', recent, { flat: true, variant: 'recent' }))
+  if (recent.length) body.append(section('Continue reading', recent, { flat: true, variant: 'recent', keepOrder: true }))
 
   for (const n of tree) {
     body.append(section(n.name, n.books, { goto: n.name === NEW ? null : { category: n.name }, icon: categoryIcon(n.name) }))
@@ -263,7 +306,11 @@ const renderHead = () => {
 
   let title = seriesGroup?.name ?? trail.at(-1)[0]
   if (selection.settings) title = 'Settings'
+  if (selection.stats) title = 'Reading stats'
+  if (selection.cards) title = 'Flashcards'
+  if (selection.finished) title = 'Finished'
   if (query) title = `“${query}”`
+  const page = !query && (selection.settings || selection.stats || selection.cards)
 
   const showTrail = !query && Boolean(selection.category)
   if (showTrail) {
@@ -279,11 +326,15 @@ const renderHead = () => {
   crumbs.hidden = !showTrail
 
   $('shelf-title').textContent = title
-  const count = query ? searchMatches().length : seriesGroup ? seriesGroup.books.length : scopeBooks().length
+  const count = query ? searchMatches().length
+    : seriesGroup ? seriesGroup.books.length
+    : selection.finished ? library.books.filter(b => isFinished(b.path)).length
+    : scopeBooks().length
   $('shelf-count').textContent = plural(count, 'book')
   $('group-toggle').setAttribute('aria-pressed', String(ui.groupSeries))
-  $('group-toggle').hidden = Boolean(seriesGroup) || (selection.settings && !query)
-  $('shelf-count').hidden = Boolean(selection.settings) && !query
+  $('group-toggle').hidden = Boolean(seriesGroup) || Boolean(page) || Boolean(selection.finished)
+  $('shelf-count').hidden = Boolean(page)
+  $('sort-pick').hidden = Boolean(page) || Boolean(seriesGroup)
 }
 
 const renderNav = (tree = buildTree(library.books)) => {
@@ -306,7 +357,10 @@ const renderNav = (tree = buildTree(library.books)) => {
     return button
   }
 
-  const items = [link('All books', library.books.length, { all: '' }, { icon: 'books', active: !selection.category && !selection.settings })]
+  const pageOpen = selection.settings || selection.stats || selection.cards || selection.finished
+  const items = [link('All books', library.books.length, { all: '' }, { icon: 'books', active: !selection.category && !pageOpen })]
+  const finished = library.books.filter(b => isFinished(b.path)).length
+  if (finished) items.push(link('Finished', finished, { finished: '' }, { icon: 'check', active: Boolean(selection.finished) }))
   for (const node of tree) {
     const group = el('div', 'nav-group')
     const row = el('div', 'nav-row')
@@ -370,17 +424,87 @@ const searchMatches = () =>
 
 const renderSearch = (body, tree) => {
   const matches = new Set(searchMatches())
-  if (!matches.size) {
-    body.append(emptyState('Nothing on the shelf matches that.', 'Search by title, author, category, subcategory, series or tag.'))
+  if (!matches.size && query.length < 3) {
+    body.append(emptyState('Nothing on the shelf matches that.', 'Search by title, author, category, subcategory, series or tag, or type three letters or more to search inside your books.'))
     return
   }
   for (const node of tree) {
     const books = node.books.filter(b => matches.has(b))
     if (books.length) body.append(section(node.name, books, { flat: true, icon: categoryIcon(node.name) }))
   }
+  if (query.length >= 3) {
+    const wrap = el('section', 'shelf-section text-results')
+    wrap.id = 'text-results'
+    const head = el('header', 'section-head')
+    head.append(el('h2', null, 'Inside your books'), el('span', 'section-count text-status'))
+    wrap.append(head, el('div', 'text-hits'))
+    body.append(wrap)
+    if (!matches.size) wrap.classList.add('only')
+    runTextSearch()
+  }
 }
 
-const section = (title, books, { goto = null, flat = false, variant = '', icon = null } = {}) => {
+// Text matches from every indexed book, newest search wins.
+let textRun = 0
+let textTimer = 0
+const runTextSearch = () => {
+  clearTimeout(textTimer)
+  const mine = ++textRun
+  renderTextStatus()
+  textTimer = setTimeout(async () => {
+    const q = query
+    let hits = []
+    try {
+      hits = await searchText(q, library.books)
+    } catch (error) {
+      console.warn('text search', error)
+    }
+    if (mine !== textRun || q !== query) return
+    renderTextHits(hits, q)
+  }, 220)
+}
+
+const renderTextStatus = (hitCount = null) => {
+  const status = $('text-results')?.querySelector('.text-status')
+  if (!status) return
+  const { done, total } = indexProgress()
+  const searched = done < total ? `Searched ${done} of ${total} books; the rest are still being read.` : ''
+  status.textContent = [hitCount != null ? plural(hitCount, 'book') : '', searched].filter(Boolean).join(' · ')
+}
+
+const renderTextHits = (hits, q) => {
+  const box = $('text-results')?.querySelector('.text-hits')
+  if (!box) return
+  const found = hits.map(h => ({ ...h, book: library.books.find(b => b.id === h.id) })).filter(h => h.book)
+  renderTextStatus(found.length)
+  if (!found.length) {
+    box.replaceChildren(el('p', 'text-none', `No book mentions “${q}”.`))
+    return
+  }
+  box.replaceChildren(...found.slice(0, 30).map(hit => {
+    const item = el('article', 'text-hit')
+    const head = el('header', 'text-hit-head')
+    const title = el('button', 'text-hit-title', hit.book.title)
+    title.type = 'button'
+    title.dataset.textOpen = hit.book.path
+    title.dataset.part = String(hit.matches[0]?.part ?? 0)
+    head.append(title, el('span', 'text-hit-count', plural(hit.count, 'match')))
+    item.append(head)
+    for (const m of hit.matches) {
+      const b = el('button', 'text-snippet')
+      b.type = 'button'
+      b.dataset.textOpen = hit.book.path
+      b.dataset.part = String(m.part)
+      b.append(m.before ? `…${m.before} ` : '', el('mark', null, m.found), m.after ? ` ${m.after}…` : '')
+      const where = hit.book.format === 'pdf' ? `Page ${m.part + 1}` : null
+      if (where) b.prepend(el('span', 'text-where', where))
+      item.append(b)
+    }
+    return item
+  }))
+}
+
+const section = (title, books, { goto = null, flat = false, variant = '', icon = null, keepOrder = false } = {}) => {
   const wrap = el('section', `shelf-section ${variant}`.trim())
   const head = el('header', 'section-head')
   const heading = el('h2')
@@ -395,14 +519,33 @@ const section = (title, books, { goto = null, flat = false, variant = '', icon =
     heading.textContent = title
   }
   head.append(heading, el('span', 'section-count', String(books.length)))
-  wrap.append(head, grid(books, { flat }))
+  wrap.append(head, grid(books, { flat, keepOrder }))
   return wrap
 }
 
+// Sort by title, recently read, author or progress; series stacks keep their volume order.
+const sortBooks = books => {
+  const by = ui.sort ?? 'title'
+  if (by === 'title') return books
+  const opened = b => getProgress(b.path)?.openedAt ?? 0
+  const author = b => (getMeta(b.path).author ?? '').toLowerCase()
+  const title = (a, b) => a.title.localeCompare(b.title)
+  return [...books].sort((a, b) => {
+    if (by === 'recent') return opened(b) - opened(a) || title(a, b)
+    if (by === 'progress') return readFraction(b.path) - readFraction(a.path) || opened(b) - opened(a) || title(a, b)
+    // Books without a known author go last.
+    return (author(a) ? 0 : 1) - (author(b) ? 0 : 1) || author(a).localeCompare(author(b)) || title(a, b)
+  })
+}
+
 // Books sharing a series become one stacked card unless series grouping is switched off.
-const grid = (items, { flat = false } = {}) => {
+const grid = (items, { flat = false, keepOrder = false } = {}) => {
   const list = el('div', 'grid')
-  const entries = items.map(item => (item.book ? item : { book: item }))
+  let entries = items.map(item => (item.book ? item : { book: item }))
+  if (!keepOrder && entries.every(e => e.volume == null)) {
+    const order = sortBooks(entries.map(e => e.book))
+    entries = order.map(book => ({ book }))
+  }
   if (flat || !ui.groupSeries) {
     for (const entry of entries) list.append(bookCard(entry.book, entry.volume))
     return list
@@ -444,8 +587,8 @@ const bookCard = (book, volume) => {
   const more = el('span', 'more-btn')
   more.tabIndex = 0
   more.setAttribute('role', 'button')
-  more.setAttribute('aria-label', `Category and tags for ${book.title}`)
-  more.title = 'Category and tags'
+  more.setAttribute('aria-label', `Details for ${book.title}`)
+  more.title = 'Category, tags and finished'
   more.dataset.path = book.path
   more.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="18" cy="12" r="1.2"/></svg>'
 
@@ -482,7 +625,7 @@ const readingStatus = book => {
     return el('span', 'book-meta', `${book.format.toUpperCase()} · ${formatSize(book.size)}`)
   }
   const read = readFraction(book.path)
-  const percent = read >= 0.995 ? 100 : Math.max(1, Math.round(read * 100))
+  const percent = isFinished(book.path) ? 100 : Math.max(1, Math.round(read * 100))
   const row = el('span', 'book-progress')
   row.setAttribute('role', 'progressbar')
   row.setAttribute('aria-valuenow', String(percent))
@@ -622,6 +765,7 @@ const openMoveDialog = book => {
   $('move-cat').value = book.category ?? ''
   $('move-sub').value = book.subcategory ?? ''
   $('move-tags').value = tagsOf(book).join(', ')
+  $('move-finished').checked = isFinished(book.path)
   $('move-error').textContent = ''
   fillList('cat-options', categoryOptions())
   fillList('sub-options', subOptions(book.category ?? ''))
@@ -665,6 +809,7 @@ const saveMove = async () => {
       path = await invoke('move_book', { path: book.path, category, subcategory })
       renamePath(book.path, path)
     }
+    if ($('move-finished').checked !== isFinished(path)) setFinished(path, $('move-finished').checked)
     saveMeta(path, {
       source: 'manual',
       userTags,
@@ -676,4 +821,193 @@ const saveMove = async () => {
   } catch (error) {
     $('move-error').textContent = String(error)
   }
+}
+
+// ---- Reading stats ----
+
+const minutes = ms => Math.round(ms / 60000)
+const formatTime = ms => {
+  const m = minutes(ms)
+  if (m < 60) return `${m} min`
+  const h = Math.floor(m / 60)
+  return m % 60 ? `${h} h ${m % 60} min` : `${h} h`
+}
+
+const daysBack = n => {
+  const out = []
+  const d = new Date()
+  for (let i = 0; i < n; i++) {
+    out.unshift(dayKey(d))
+    d.setDate(d.getDate() - 1)
+  }
+  return out
+}
+
+// Days in a row with at least a minute of reading, counting today only once you've read today.
+export const readingStreak = (days, today = new Date()) => {
+  const d = new Date(today)
+  if (!((days[dayKey(d)]?.ms ?? 0) >= 60000)) d.setDate(d.getDate() - 1)
+  let streak = 0
+  while ((days[dayKey(d)]?.ms ?? 0) >= 60000) {
+    streak++
+    d.setDate(d.getDate() - 1)
+  }
+  return streak
+}
+
+const renderStats = body => {
+  const { days, books } = readingStats()
+  const week = daysBack(7)
+  const fortnight = daysBack(14)
+  const sum = keys => keys.reduce((t, k) => t + (days[k]?.ms ?? 0), 0)
+  const allTime = Object.values(days).reduce((t, d) => t + d.ms, 0)
+  const pagesWeek = week.reduce((t, k) => t + (days[k]?.pages ?? 0), 0)
+  const streak = readingStreak(days)
+
+  const wrap = el('div', 'stats')
+  const figures = el('dl', 'stat-figures')
+  for (const [label, value, note] of [
+    ['Today', formatTime(days[dayKey()]?.ms ?? 0), `${days[dayKey()]?.pages ?? 0} pages`],
+    ['Last 7 days', formatTime(sum(week)), `${pagesWeek} pages`],
+    ['Streak', plural(streak, 'day'), streak ? 'in a row' : 'Read a minute today to start one'],
+    ['All time', formatTime(allTime), plural(Object.keys(days).filter(k => days[k].ms >= 60000).length, 'reading day')],
+  ]) {
+    const item = el('div', 'stat')
+    item.append(el('dt', null, label), el('dd', 'stat-value', value), el('dd', 'stat-note', note))
+    figures.append(item)
+  }
+  wrap.append(figures)
+
+  // Minutes per day for the last two weeks.
+  const chart = el('section', 'stat-chart')
+  chart.append(el('h2', 'stat-title', 'Minutes read, last 14 days'))
+  const max = Math.max(30, ...fortnight.map(k => minutes(days[k]?.ms ?? 0)))
+  const bars = el('ol', 'bars')
+  bars.setAttribute('aria-label', 'Minutes read per day')
+  for (const k of fortnight) {
+    const m = minutes(days[k]?.ms ?? 0)
+    const date = new Date(`${k}T12:00:00`)
+    const li = el('li', 'bar')
+    li.title = `${date.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}: ${m} min`
+    const fill = el('span', 'bar-fill')
+    fill.style.setProperty('--h', String(m / max))
+    if (k === dayKey()) li.classList.add('today')
+    li.append(el('span', 'bar-value', m ? String(m) : ''), fill, el('span', 'bar-day', date.toLocaleDateString('en-GB', { weekday: 'narrow' })))
+    bars.append(li)
+  }
+  chart.append(bars)
+  wrap.append(chart)
+
+  const ranked = Object.entries(books)
+    .map(([path, b]) => ({ path, ...b, book: byPath.get(path) }))
+    .filter(b => b.ms >= 60000)
+    .sort((a, b) => b.ms - a.ms)
+  const list = el('section', 'stat-books')
+  list.append(el('h2', 'stat-title', 'Time per book'))
+  if (!ranked.length) {
+    list.append(el('p', 'stat-empty', 'Open a book and read for a minute or two; your time shows up here.'))
+  } else {
+    const table = el('ol', 'stat-rows')
+    for (const b of ranked.slice(0, 30)) {
+      const row = el('li', 'stat-row')
+      const name = b.book?.title ?? b.path.split(/[\\/]/).pop().replace(/\.[^.]+$/, '')
+      row.append(el('span', 'stat-book', name), el('span', 'stat-pages', `${b.pages} pages`), el('span', 'stat-time', formatTime(b.ms)))
+      table.append(row)
+    }
+    list.append(table)
+  }
+  wrap.append(list)
+  body.append(wrap)
+}
+
+// ---- Flashcards ----
+
+let review = null // { queue: [{ path, id }], revealed }
+
+const cardsNow = () => {
+  const out = []
+  for (const [path, list] of Object.entries(allHighlights())) {
+    for (const h of list) if (h.card) out.push({ path, h })
+  }
+  return out
+}
+
+const syncDue = () => {
+  const due = cardsNow().filter(c => isDue(c.h.card)).length
+  const badge = $('cards-due')
+  badge.hidden = !due
+  badge.textContent = String(due)
+  $('open-cards').title = due ? `Flashcards: ${plural(due, 'card')} due` : 'Flashcards'
+}
+
+const bookTitleOf = path => byPath.get(path)?.title ?? path.split(/[\\/]/).pop().replace(/\.[^.]+$/, '')
+
+const renderCards = body => {
+  const all = cardsNow()
+  const now = Date.now()
+  const due = all.filter(c => isDue(c.h.card, now)).sort((a, b) => a.h.card.due - b.h.card.due)
+  if (!review || !review.queue.length) review = { queue: due.map(c => ({ path: c.path, id: c.h.id })), revealed: false }
+
+  const wrap = el('div', 'cards')
+  if (!all.length) {
+    wrap.append(emptyState('No flashcards yet.', 'In a book, open Contents › Highlights and press the card button on a highlight. Your note becomes the question; without one, the key words of the passage are hidden.'))
+    body.append(wrap)
+    return
+  }
+  const current = review.queue.map(q => all.find(c => c.path === q.path && c.h.id === q.id)).find(Boolean)
+  wrap.append(el('p', 'cards-sum', `${plural(all.length, 'card')} · ${due.length ? `${due.length} due now` : 'none due'}`))
+  if (!current) {
+    const next = all.map(c => c.h.card.due).sort((a, b) => a - b)[0]
+    wrap.append(emptyState('All caught up.', `The next card is due in ${describeGap(Math.max(0, next - now))}.`))
+    body.append(wrap)
+    return
+  }
+  const front = cardFront(current.h)
+  const card = el('article', 'flashcard')
+  card.dataset.card = current.h.id
+  card.append(el('p', 'card-source', [bookTitleOf(current.path), current.h.label].filter(Boolean).join(' · ')))
+  card.append(el('p', `card-front ${front.kind}`, front.text))
+  if (front.kind === 'recall') card.querySelector('.card-front').prepend(el('span', 'card-ask', 'Do you remember what this means? '))
+  if (review.revealed) {
+    const back = el('div', 'card-back')
+    back.append(el('blockquote', 'card-quote', current.h.text))
+    if (front.kind !== 'question' && current.h.note?.trim()) back.append(el('p', 'card-note', current.h.note.trim()))
+    card.append(back)
+    const grades = el('div', 'card-grades')
+    GRADES.forEach((label, grade) => {
+      const next = schedule(current.h.card, grade, now)
+      const b = el('button', `btn grade g${grade}`)
+      b.type = 'button'
+      b.dataset.grade = String(grade)
+      b.append(el('span', 'grade-name', label), el('span', 'grade-gap', describeGap(next.due - now)))
+      grades.append(b)
+    })
+    card.append(grades)
+  } else {
+    const show = el('button', 'btn primary card-show', 'Show answer')
+    show.type = 'button'
+    show.dataset.reveal = ''
+    card.append(show)
+  }
+  wrap.append(card)
+  body.append(wrap)
+  wrap.querySelector('.card-show, .grade.g2')?.focus({ preventScroll: true })
+}
+
+const revealCard = () => {
+  if (!review) return
+  review.revealed = true
+  render()
+}
+
+const gradeCard = grade => {
+  const q = review?.queue[0]
+  if (!q) return
+  const h = allHighlights()[q.path]?.find(x => x.id === q.id)
+  if (h?.card) updateHighlight(q.path, q.id, { card: schedule(h.card, grade) })
+  review.queue.shift()
+  // Again: see it once more at the end of this session.
+  if (grade === 0) review.queue.push(q)
+  review.revealed = false
+  render()
 }

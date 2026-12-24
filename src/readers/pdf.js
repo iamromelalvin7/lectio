@@ -1,12 +1,13 @@
 import 'pdfjs-dist/web/pdf_viewer.css'
 import { pdfjs, pdfOptions } from '../pdfjs.js'
 import { HIGHLIGHT_COLORS, mergeRects, newId } from '../highlights.js'
+import { sentencesIn } from '../tts.js'
 
 const MIN_SCALE = 0.25
 const MAX_SCALE = 5
 const PRESETS = { 'page-width': 'Fit', 'page-fit': 'Page', auto: 'Fit' }
 
-export const createPdfEngine = async (stage, { url, saved, settings, onProgress, onSearchStatus, onSelect, openExternal, highlights: savedHighlights = [], onHighlightsChange }) => {
+export const createPdfEngine = async (stage, { url, saved, settings, onProgress, onSearchStatus, onSelect, onJump, openExternal, highlights: savedHighlights = [], onHighlightsChange }) => {
   const { EventBus, FindState, PDFFindController, PDFLinkService, PDFViewer, ScrollMode, SpreadMode } =
     await import('pdfjs-dist/web/pdf_viewer.mjs')
 
@@ -36,13 +37,60 @@ export const createPdfEngine = async (stage, { url, saved, settings, onProgress,
     if (refit || viewer.currentScaleValue in PRESETS) viewer.currentScaleValue = paged ? 'page-fit' : 'auto'
   }
 
+  // Chapters from the PDF's outline: where each top-level entry starts, for the chapter name
+  // in the footer and the time left in it.
+  // Asked for now, awaited after the pages are set up: waiting here could miss pdf.js's
+  // pagesinit event on large files, and the book would never finish opening.
+  const outlineReady = doc.getOutline().catch(() => null)
+  let outline = null
+  let chapters = []
+  const loadChapters = async () => {
+    const found = []
+    for (const item of outline ?? []) {
+      try {
+        const dest = typeof item.dest === 'string' ? await doc.getDestination(item.dest) : item.dest
+        if (!Array.isArray(dest) || !dest[0]) continue
+        const index = typeof dest[0] === 'object' ? await doc.getPageIndex(dest[0]) : dest[0]
+        if (Number.isInteger(index)) found.push({ label: item.title?.trim() ?? '', page: index + 1 })
+      } catch {}
+    }
+    chapters = found.sort((a, b) => a.page - b.page)
+    report()
+  }
+  const chapterAt = page => {
+    let at = -1
+    for (let i = 0; i < chapters.length; i++) if (chapters[i].page <= page) at = i
+    if (at === -1) return null
+    return { label: chapters[at].label, start: chapters[at].page, end: (chapters[at + 1]?.page ?? total + 1) - 1 }
+  }
+
+  // In two-page spreads pdf.js calls the right-hand page current. Report the page you asked
+  // for while it's showing, otherwise the left-hand page, as in a printed book.
+  let wanted = null
+  const shownPage = () => {
+    const current = viewer.currentPageNumber
+    if (layout !== 'spread') return current
+    const left = current % 2 ? current : current - 1
+    if (wanted === left || wanted === left + 1) return wanted
+    wanted = null
+    return left
+  }
+  const goTo = n => {
+    wanted = Math.min(total, Math.max(1, n))
+    viewer.currentPageNumber = wanted
+    report()
+  }
+
   const report = () => {
-    const page = viewer.currentPageNumber
+    const page = shownPage()
+    const chapter = chapterAt(page)
     onProgress({
       fraction: total > 1 ? (page - 1) / (total - 1) : 1,
       read: page / total,
       page,
       pages: total,
+      chapter: chapter?.label ?? '',
+      chapterEnd: chapter?.end ?? null,
       zoom: zoomLabel(),
       save: { page, scale: viewer.currentScaleValue },
     })
@@ -59,6 +107,7 @@ export const createPdfEngine = async (stage, { url, saved, settings, onProgress,
     }, { once: true })
   })
 
+  outline = await outlineReady
   eventBus.on('pagechanging', report)
 
   // Selections come from pdf.js's text layer; scanned pages have none, so nothing to select.
@@ -199,9 +248,11 @@ export const createPdfEngine = async (stage, { url, saved, settings, onProgress,
     else if (matchesCount?.total) onSearchStatus(`${matchesCount.current} of ${matchesCount.total}`)
   })
 
-  // Web links open in the system browser; the webview itself never navigates away.
+  // Web links open in the system browser; the webview itself never navigates away. Links
+  // inside the PDF are jumps, so remember where you were first.
   container.addEventListener('click', e => {
     const link = e.target.closest('a[href]')
+    if (link && link.closest('.annotationLayer') && !/^(https?|mailto):/i.test(link.href)) onJump?.()
     if (!link || !/^(https?|mailto):/i.test(link.href)) return
     e.preventDefault()
     e.stopPropagation()
@@ -264,9 +315,36 @@ export const createPdfEngine = async (stage, { url, saved, settings, onProgress,
     }))
 
   report()
+  loadChapters()
   container.focus({ preventScroll: true })
 
-  return {
+  const pageText = async n => {
+    const content = await (await doc.getPage(n)).getTextContent()
+    return clean(content.items.map(i => i.str).join(' '))
+  }
+
+  // Read aloud works on the rendered text layer of the page you're on.
+  const textLayerOf = n => new Promise(resolve => {
+    const ready = () => pageDiv(n)?.querySelector('.textLayer span') && pageDiv(n).querySelector('.textLayer')
+    if (ready()) return resolve(ready())
+    const on = ({ pageNumber }) => {
+      if (pageNumber !== n) return
+      eventBus.off('textlayerrendered', on)
+      resolve(ready())
+    }
+    eventBus.on('textlayerrendered', on)
+    setTimeout(() => {
+      eventBus.off('textlayerrendered', on)
+      resolve(ready())
+    }, 4000)
+  })
+  const speechBlock = async n => {
+    viewer.currentPageNumber = n
+    const layer = await textLayerOf(n)
+    return { win: window, index: n, sentences: layer ? sentencesIn(layer, { spaced: true }) : [] }
+  }
+
+  const engine = {
     kind: 'pdf',
     // Up/down scroll the continuous view; in page views they turn pages.
     get scrollsNatively() { return layout === 'scroll' },
@@ -277,15 +355,59 @@ export const createPdfEngine = async (stage, { url, saved, settings, onProgress,
       applyLayout(true)
       viewer.currentPageNumber = page
     },
-    toc: toTocItems(await doc.getOutline()),
+    toc: toTocItems(outline),
+    pages: total,
+    position: () => ({ page: shownPage() }),
+    goToPosition: p => goTo(p.page),
+    // Text for AI summaries: the chapter you're in (up to 40 pages), or the pages around you.
+    chapterText: async () => {
+      const page = viewer.currentPageNumber
+      const chapter = chapterAt(page)
+      const from = chapter ? chapter.start : Math.max(1, page - 3)
+      const to = chapter ? Math.min(chapter.end, chapter.start + 39) : Math.min(total, page + 3)
+      const parts = []
+      for (let n = from; n <= to; n++) parts.push(await pageText(n))
+      return { chapter: chapter?.label || `Pages ${from}–${to}`, text: parts.join('\n\n') }
+    },
+    speech: {
+      start: () => null, // see startAsync below: PDFs wait for the page's text layer
+      next: async current => {
+        const n = (current?.index ?? shownPage() - 1) + 1
+        return n > total ? null : speechBlock(n)
+      },
+      reveal: async range => {
+        const r = range.getBoundingClientRect()
+        const box = container.getBoundingClientRect()
+        if (r.top < box.top || r.bottom > box.bottom) range.startContainer.parentElement?.scrollIntoView({ block: 'center' })
+      },
+    },
+    // Page previews for the Pages tab.
+    renderThumb: async (n, canvas, width = 120) => {
+      const page = await doc.getPage(n)
+      const base = page.getViewport({ scale: 1 })
+      const viewport = page.getViewport({ scale: (width * devicePixelRatio) / base.width })
+      canvas.width = Math.round(viewport.width)
+      canvas.height = Math.round(viewport.height)
+      await page.render({ canvasContext: canvas.getContext('2d'), viewport }).promise
+    },
+    pageRatio: async () => {
+      const v = (await doc.getPage(1)).getViewport({ scale: 1 })
+      return v.height / v.width
+    },
+    jumpToMatch: async ({ query, part }) => {
+      goTo(part + 1)
+      lastQuery = query
+      find('')
+      return true
+    },
     next: () => viewer.nextPage(),
     wheel: e => wheel(e, true),
     ownsWheel: target => container.contains(target),
     prev: () => viewer.previousPage(),
-    goToFraction: f => { viewer.currentPageNumber = Math.round(f * (total - 1)) + 1 },
+    goToFraction: f => goTo(Math.round(f * (total - 1)) + 1),
     goToPage: value => {
       const n = parseInt(value, 10)
-      if (Number.isFinite(n)) viewer.currentPageNumber = Math.min(total, Math.max(1, n))
+      if (Number.isFinite(n)) goTo(n)
     },
     highlights: () => highlights,
     addHighlight: color => {
@@ -297,6 +419,7 @@ export const createPdfEngine = async (stage, { url, saved, settings, onProgress,
         parts,
         color,
         text: picked.text.slice(0, 600),
+        note: '',
         label: `Page ${parts[0].page}`,
         pos: parts[0].page + parts[0].rects[0][1],
         created: Date.now(),
@@ -305,6 +428,13 @@ export const createPdfEngine = async (stage, { url, saved, settings, onProgress,
       document.getSelection()?.removeAllRanges()
       picked = null
       redraw(h)
+      changed()
+      return h
+    },
+    updateHighlight: (id, patch) => {
+      const h = highlights.find(x => x.id === id)
+      if (!h) return
+      Object.assign(h, patch)
       changed()
     },
     recolorHighlight: (id, color) => {
@@ -321,7 +451,7 @@ export const createPdfEngine = async (stage, { url, saved, settings, onProgress,
       redraw(h)
       changed()
     },
-    goToHighlight: h => { viewer.currentPageNumber = h.parts[0].page },
+    goToHighlight: h => goTo(h.parts[0].page),
     clearSelection: () => {
       if (picked) document.getSelection()?.removeAllRanges()
       picked = null
@@ -358,4 +488,7 @@ export const createPdfEngine = async (stage, { url, saved, settings, onProgress,
       stage.replaceChildren()
     },
   }
+  // Reading aloud starts on the page you're on, once its text layer is ready.
+  engine.speech.startAsync = () => speechBlock(shownPage())
+  return engine
 }

@@ -10,7 +10,7 @@ let selection = null // { text, context, rect }
 let current = null // what the panel shows: { mode, text, context }
 let run = 0
 let lastAnswer = null // { text, context, answer }: reshown when the same passage is explained again
-let hooks = { title: () => '', onOpen: () => {}, openSettings: () => {}, highlight: () => {}, removeHighlight: () => {} }
+let hooks = { title: () => '', onOpen: () => {}, openSettings: () => {}, highlight: () => {}, removeHighlight: () => {}, note: () => {}, chapterText: async () => ({ chapter: '', text: '' }) }
 
 const el = (tag, className, text) => {
   const node = document.createElement(tag)
@@ -38,6 +38,11 @@ export const initLookup = options => {
       hideMenu()
       return hooks.highlight(color, chosen)
     }
+    if (e.target.closest('[data-note-highlight]') && selection) {
+      const chosen = selection
+      hideMenu()
+      return hooks.note(chosen)
+    }
     if (e.target.closest('[data-remove-highlight]') && selection?.highlightId) {
       const ids = selection.highlightIds?.length ? selection.highlightIds : [selection.highlightId]
       hideMenu()
@@ -54,7 +59,7 @@ export const initLookup = options => {
   // A click anywhere outside the panel closes it. Clicks inside the book's own frame arrive
   // through outsideClick(), since they never reach this document.
   document.addEventListener('pointerdown', e => {
-    if (!e.target.closest('#lookup-panel, #sel-menu')) outsideClick()
+    if (!e.target.closest('#lookup-panel, #sel-menu, #r-ask')) outsideClick()
   })
 }
 
@@ -95,13 +100,16 @@ export const closeLookup = () => {
   run++
   current = null
   $('lookup-panel').hidden = true
+  $('r-ask')?.setAttribute('aria-pressed', 'false')
 }
 
 const open = (mode, text, context) => {
   current = { mode, text, context }
   hooks.onOpen()
   $('lookup-panel').hidden = false
+  $('r-ask')?.setAttribute('aria-pressed', 'false')
   $('lookup-title').textContent = mode === 'define' ? 'Define' : 'Explain'
+  $('lookup-quote').hidden = false
   $('lookup-quote').textContent = text
   if (mode === 'define') define(text)
   else explain(text, context)
@@ -215,3 +223,116 @@ const explain = async (text, context, { fresh = false } = {}) => {
   }
 }
 
+
+// ---- Ask this chapter: a summary of it, or answers to your questions about it ----
+
+const CHAPTER_LIMIT = 20000
+
+// Long chapters are sent as evenly spaced excerpts, in order, to stay inside Groq's free limits.
+export const excerpt = (text, limit = CHAPTER_LIMIT) => {
+  if (text.length <= limit) return { text, excerpted: false }
+  const count = 5
+  const size = Math.floor(limit / count)
+  const parts = []
+  for (let i = 0; i < count; i++) {
+    const at = Math.floor((i * (text.length - size)) / (count - 1))
+    parts.push(text.slice(at, at + size).trim())
+  }
+  return { text: parts.join('\n[…]\n'), excerpted: true }
+}
+
+export const openAsk = () => {
+  run++
+  current = { mode: 'ask' }
+  hooks.onOpen()
+  $('lookup-panel').hidden = false
+  $('r-ask')?.setAttribute('aria-pressed', 'true')
+  $('lookup-title').textContent = 'Ask this chapter'
+  $('lookup-quote').hidden = true
+
+  const wrap = el('div', 'ask')
+  wrap.append(el('p', 'lk-note', 'Answers come from the text of the chapter you’re reading.'))
+  const summarise = button('Summarise this chapter', () => ask('summary'), 'lk-btn primary')
+  summarise.dataset.askSummary = ''
+  const form = el('form', 'ask-form')
+  const input = el('textarea', 'ask-input')
+  input.rows = 2
+  input.placeholder = 'Ask a question about this chapter'
+  input.setAttribute('aria-label', 'Your question')
+  const send = el('button', 'lk-btn', 'Ask')
+  send.type = 'submit'
+  form.append(input, send)
+  form.addEventListener('submit', e => {
+    e.preventDefault()
+    if (input.value.trim()) ask('question', input.value.trim())
+  })
+  input.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault()
+      form.requestSubmit()
+    }
+  })
+  const answer = el('div', 'ask-answer')
+  answer.setAttribute('aria-live', 'polite')
+  wrap.append(summarise, form, answer)
+  body(wrap)
+  input.focus()
+}
+
+const ask = async (mode, question = null) => {
+  const mine = ++run
+  const box = $('lookup-body').querySelector('.ask-answer')
+  if (!box) return
+  const say = (...nodes) => box.replaceChildren(...nodes)
+  let hasKey = false
+  try {
+    hasKey = await invoke('ai_key_status')
+  } catch (error) {
+    if (mine === run) say(el('p', 'lk-error', String(error)))
+    return
+  }
+  if (mine !== run) return
+  if (!hasKey) {
+    return say(el('p', 'lk-empty', 'Summaries and questions use Groq’s AI, which needs a free API key. Add one in Settings.'),
+      button('Open Settings', () => hooks.openSettings(), 'lk-btn primary'))
+  }
+
+  const waiting = status(mode === 'summary' ? 'Reading the chapter…' : 'Thinking…')
+  waiting.classList.add('pulse')
+  say(waiting)
+  const { chapter, text } = await hooks.chapterText()
+  if (mine !== run) return
+  const sent = excerpt(text ?? '')
+  const heading = el('p', 'ask-q', mode === 'summary' ? `Summary of ${chapter || 'this chapter'}` : question)
+  const answer = el('div', 'lk-answer')
+
+  let full = ''
+  const channel = new Channel()
+  channel.onmessage = event => {
+    if (mine !== run) return
+    if (event.type === 'delta') {
+      if (!full) say(heading, answer)
+      full += event.text
+      answer.textContent = full.replace(/\*\*(.+?)\*\*/g, '$1').trimStart()
+    } else if (event.type === 'done') {
+      foot(el('span', 'lk-credit', `AI answer from Groq. It can be wrong.${sent.excerpted ? ' Long chapter: based on excerpts.' : ''}`))
+    }
+  }
+  try {
+    await invoke('ask_book', {
+      mode,
+      question,
+      text: sent.text,
+      title: hooks.title(),
+      chapter: chapter ?? '',
+      excerpted: sent.excerpted,
+      onEvent: channel,
+    })
+  } catch (error) {
+    if (mine !== run) return
+    const message = String(error)
+    const nodes = [el('p', 'lk-error', message), button('Try again', () => ask(mode, question))]
+    if (/api key/i.test(message)) nodes.push(button('Open Settings', () => hooks.openSettings(), 'lk-link'))
+    say(...nodes)
+  }
+}

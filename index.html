@@ -41,6 +41,17 @@
         <input id="search" type="search" placeholder="Search your books" autocomplete="off" spellcheck="false">
       </label>
       <nav id="genre-nav" class="genre-nav" aria-label="Genres"></nav>
+      <div class="side-tools">
+        <button id="open-cards" class="folder-btn" type="button" title="Flashcards">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="7" width="13" height="11" rx="1.5"/><path d="M7.5 4h11a2 2 0 0 1 2 2v9"/></svg>
+          <span class="folder-label">Flashcards</span>
+          <span id="cards-due" class="due-count" hidden></span>
+        </button>
+        <button id="open-stats" class="folder-btn" type="button" title="Reading stats">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h16M7 16v-4M12 16V7M17 16v-7"/></svg>
+          <span class="folder-label">Reading stats</span>
+        </button>
+      </div>
       <div class="side-foot">
         <button id="open-settings" class="folder-btn" type="button" title="Settings">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
@@ -58,6 +69,15 @@
         <div class="shelf-title-row">
           <h1 id="shelf-title">All books</h1>
           <p id="shelf-count"></p>
+          <label id="sort-pick" class="sort-pick">
+            <span>Sort by</span>
+            <select id="sort-select">
+              <option value="title">Title</option>
+              <option value="recent">Recently read</option>
+              <option value="author">Author</option>
+              <option value="progress">Progress</option>
+            </select>
+          </label>
           <button id="group-toggle" class="toggle" type="button" aria-pressed="true" title="Show each series as one stack">Group series</button>
         </div>
       </header>
@@ -67,7 +87,7 @@
 
   <dialog id="move-dialog" class="sheet" aria-labelledby="move-title">
     <form id="move-form" method="dialog">
-      <h2 id="move-title" class="sheet-title">Category and tags</h2>
+      <h2 id="move-title" class="sheet-title">Book details</h2>
       <p id="move-book" class="sheet-book"></p>
       <div id="move-suggest" class="suggest" hidden></div>
       <label class="field">
@@ -81,6 +101,10 @@
       <label class="field">
         <span>Tags</span>
         <input id="move-tags" autocomplete="off" spellcheck="false" placeholder="Separate with commas">
+      </label>
+      <label class="check-field">
+        <input id="move-finished" type="checkbox">
+        <span>I’ve finished this book</span>
       </label>
       <datalist id="cat-options"></datalist>
       <datalist id="sub-options"></datalist>
@@ -111,12 +135,21 @@
           <input id="font-size" class="seg-label size-input" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" title="Type a size, or scroll over it. Ctrl 0 resets." aria-label="Text size">
           <button id="font-up" class="icon-btn type-btn big" type="button" title="Larger (Ctrl +)" aria-label="Larger">A</button>
         </div>
+        <button id="r-type" class="icon-btn" type="button" title="Reading settings" aria-label="Reading settings" aria-expanded="false" aria-controls="type-menu">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9M4 12h16M4 17h11"/><circle cx="16" cy="7" r="2"/><circle cx="18" cy="17" r="2"/></svg>
+        </button>
         <div id="layout-tools" class="seg" role="radiogroup" aria-label="Page layout">
           <button class="icon-btn" type="button" role="radio" data-set-layout="spread" title="Two pages" aria-label="Two pages"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5c-1.8-1.3-4.4-2-8-2v13c3.6 0 6.2.7 8 2 1.8-1.3 4.4-2 8-2v-13c-3.6 0-6.2.7-8 2Zm0 0v13"/></svg></button>
           <button class="icon-btn" type="button" role="radio" data-set-layout="single" title="One page" aria-label="One page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h10v17H7z"/><path d="M10 8h4M10 11.5h4M10 15h3"/></svg></button>
           <button class="icon-btn" type="button" role="radio" data-set-layout="scroll" title="Scroll" aria-label="Scroll"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8M8 20h8M12 7.5v9M9.5 10 12 7.5 14.5 10M9.5 14l2.5 2.5 2.5-2.5"/></svg></button>
         </div>
         <div id="theme-swatches" class="themes" role="radiogroup" aria-label="Theme"></div>
+        <button id="r-listen" class="icon-btn" type="button" title="Read aloud" aria-label="Read aloud" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11"/></svg>
+        </button>
+        <button id="r-ask" class="icon-btn" type="button" title="Summarise or ask about this chapter" aria-label="Ask about this chapter" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1h-8l-4.5 3.5V16H5a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1Z"/><path d="M10 9.2a2 2 0 1 1 2.6 1.9c-.4.2-.6.5-.6.9v.4M12 14.2v.1"/></svg>
+        </button>
         <button id="r-search" class="icon-btn" type="button" title="Search in book (Ctrl F)" aria-label="Search in book" aria-pressed="false">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg>
         </button>
@@ -131,12 +164,37 @@
         <div class="panel-tabs" role="tablist" aria-label="Contents and highlights">
           <button id="tab-toc" class="panel-tab" type="button" role="tab" aria-selected="true" aria-controls="toc-list">Contents</button>
           <button id="tab-hl" class="panel-tab" type="button" role="tab" aria-selected="false" aria-controls="hl-list">Highlights <span id="hl-count" class="hl-count"></span></button>
+          <button id="tab-pages" class="panel-tab" type="button" role="tab" aria-selected="false" aria-controls="pages-list" hidden>Pages</button>
         </div>
         <div id="toc-list" class="toc-list" role="tabpanel" aria-labelledby="tab-toc"></div>
         <div id="hl-list" class="toc-list hl-list" role="tabpanel" aria-labelledby="tab-hl" hidden></div>
+        <div id="pages-list" class="toc-list pages-list" role="tabpanel" aria-labelledby="tab-pages" hidden></div>
       </aside>
 
       <div id="r-stage" class="r-stage"></div>
+
+      <div id="type-menu" class="type-menu" role="dialog" aria-label="Reading settings" hidden>
+        <p class="type-label" id="type-font-label">Typeface</p>
+        <div class="type-seg" role="radiogroup" aria-labelledby="type-font-label" data-type="fontFamily"></div>
+        <p class="type-label" id="type-space-label">Line spacing</p>
+        <div class="type-seg" role="radiogroup" aria-labelledby="type-space-label" data-type="lineHeight"></div>
+        <p class="type-label" id="type-margin-label">Margins</p>
+        <div class="type-seg" role="radiogroup" aria-labelledby="type-margin-label" data-type="margins"></div>
+      </div>
+
+      <div id="tts-bar" class="tts-bar" role="toolbar" aria-label="Read aloud" hidden>
+        <button id="tts-play" class="icon-btn" type="button" aria-label="Pause" title="Pause">
+          <svg class="i-pause" viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 6v12M15.5 6v12"/></svg>
+          <svg class="i-play" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>
+        </button>
+        <button id="tts-stop" class="icon-btn" type="button" aria-label="Stop reading" title="Stop reading">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg>
+        </button>
+        <select id="tts-voice" class="tts-select" aria-label="Voice"></select>
+        <select id="tts-rate" class="tts-select" aria-label="Speed">
+          <option value="0.8">0.8×</option><option value="1">1×</option><option value="1.2">1.2×</option><option value="1.5">1.5×</option><option value="1.8">1.8×</option><option value="2.2">2.2×</option>
+        </select>
+      </div>
 
       <aside id="search-panel" class="panel panel-right" hidden>
         <form id="search-form" class="panel-search">
@@ -168,13 +226,18 @@
         <button type="button" class="hl-dot" data-highlight="blue" title="Highlight blue" aria-label="Highlight blue"></button>
         <button type="button" class="hl-dot" data-highlight="pink" title="Highlight pink" aria-label="Highlight pink"></button>
       </span>
+      <button type="button" data-note-highlight>Note</button>
       <button type="button" data-remove-highlight hidden>Remove</button>
       <button type="button" data-lookup="define">Define</button>
       <button type="button" data-lookup="explain">Explain</button>
     </div>
 
     <footer class="r-foot">
-      <span id="r-chapter" class="r-chapter"></span>
+      <button id="r-backspot" class="back-spot" type="button" hidden></button>
+      <span class="r-left">
+        <span id="r-chapter" class="r-chapter"></span>
+        <span id="r-time" class="r-time"></span>
+      </span>
       <input id="r-slider" class="r-slider" type="range" min="0" max="1" step="0.0001" value="0" aria-label="Position in book">
       <span id="r-pos" class="r-pos"></span>
     </footer>

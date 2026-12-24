@@ -7,21 +7,25 @@ import { applyAppearance, toggleAppearance } from './appearance.js'
 import { initTitlebar } from './titlebar.js'
 import { initLibrary, refresh, render, showSettings } from './library.js'
 import { closeBook, initReader, openBook } from './reader.js'
+import { pauseIndexing } from './indexer.js'
 
 const libraryView = document.getElementById('library')
 const readerView = document.getElementById('reader')
 const shelf = document.getElementById('shelf')
 let shelfScroll = 0
 
-const open = book => {
+const open = (book, jump) => {
+  if (!book) return
   shelfScroll = shelf.scrollTop
   libraryView.hidden = true
   readerView.hidden = false
-  openBook(book)
+  pauseIndexing(true)
+  openBook(book, jump)
 }
 
 const close = async () => {
   await closeBook()
+  pauseIndexing(false)
   readerView.hidden = true
   libraryView.hidden = false
   render()

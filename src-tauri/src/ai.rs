@@ -15,6 +15,10 @@ const ENDPOINT: &str = "https://api.groq.com/openai/v1";
 const MODEL: &str = "openai/gpt-oss-120b";
 const MAX_SELECTION: usize = 2_000;
 const MAX_CONTEXT: usize = 2_500;
+// Groq's free tier allows a few thousand tokens a minute, so a chapter is sent as at most
+// ~20,000 characters (the page sends evenly spaced excerpts of longer chapters).
+const MAX_CHAPTER: usize = 22_000;
+const MAX_QUESTION: usize = 600;
 
 #[derive(Clone, Serialize)]
 #[serde(tag = "type", rename_all = "camelCase")]
@@ -68,7 +72,7 @@ async fn failure(response: reqwest::Response) -> String {
         .ok()
         .and_then(|v| v["error"]["message"].as_str().map(String::from));
     match status {
-        401 | 403 => "Groq didn't accept the API key. Open AI settings in this panel and paste the key again.".into(),
+        401 | 403 => "Groq didn't accept the API key. Open Settings and paste the key again.".into(),
         429 => match wait {
             Some(s) => format!("You've reached Groq's free limit for now. Try again in {} seconds.", s.ceil()),
             None => "You've reached Groq's free limit for now. Try again in a minute.".into(),
@@ -112,10 +116,8 @@ pub fn ai_clear_key() -> Result<(), String> {
 
 #[tauri::command]
 pub async fn explain(text: String, context: String, title: String, on_event: Channel<ExplainEvent>) -> Result<(), String> {
-    let key = stored_key()?.ok_or("Add a Groq API key to use Explain.")?;
     let selection = clip(&text, MAX_SELECTION);
     let context = clip(&context, MAX_CONTEXT);
-
     let system = "You help someone understand what they are reading. Explain the selected text in plain, \
         friendly language, using the surrounding passage and the book's subject to pick the right meaning. \
         For a single word or term, say what it means here. For a sentence or passage, explain the idea and \
@@ -124,7 +126,59 @@ pub async fn explain(text: String, context: String, title: String, on_event: Cha
     let user = format!(
         "Book: {title}\n\nSurrounding passage:\n\"\"\"\n{context}\n\"\"\"\n\nSelected text to explain:\n\"\"\"\n{selection}\n\"\"\""
     );
+    stream_chat(system, &user, 700, &on_event).await
+}
 
+/// Summarise the chapter you're reading, or answer a question about it, from its text.
+#[tauri::command]
+pub async fn ask_book(
+    mode: String,
+    question: Option<String>,
+    text: String,
+    title: String,
+    chapter: String,
+    excerpted: bool,
+    on_event: Channel<ExplainEvent>,
+) -> Result<(), String> {
+    let text = clip(&text, MAX_CHAPTER);
+    if text.trim().len() < 40 {
+        return Err("There isn't enough text on this part of the book to work with. Try a page with more text.".into());
+    }
+    let note = if excerpted {
+        "The chapter is long, so the text below is a set of evenly spaced excerpts from it, in order."
+    } else {
+        "The text below is the whole chapter."
+    };
+    let (system, user, max) = if mode == "summary" {
+        (
+            "You write study summaries of book chapters. Summarise the chapter for someone who is studying it: \
+             start with one sentence on what the chapter is about, then the main ideas in the order they appear, \
+             each as a short paragraph, then the key terms or formulas worth remembering. Stay faithful to the \
+             text and don't add outside material. Under 300 words. Plain text only: no markdown symbols, \
+             headings or preamble; separate parts with blank lines.",
+            format!("Book: {title}\nChapter: {chapter}\n{note}\n\n\"\"\"\n{text}\n\"\"\""),
+            1_000,
+        )
+    } else {
+        let question = clip(question.as_deref().unwrap_or_default(), MAX_QUESTION);
+        if question.trim().is_empty() {
+            return Err("Type a question first.".into());
+        }
+        (
+            "You answer questions about the chapter someone is reading, using its text. Answer clearly and \
+             accurately in plain, friendly language, under 200 words. If the chapter doesn't cover the question, \
+             say so in one sentence, then give a brief general answer and say it comes from general knowledge, \
+             not the book. Plain text only: no markdown symbols, headings or preamble.",
+            format!("Book: {title}\nChapter: {chapter}\n{note}\n\n\"\"\"\n{text}\n\"\"\"\n\nQuestion: {question}"),
+            800,
+        )
+    };
+    stream_chat(system, &user, max, &on_event).await
+}
+
+/// Sends one chat request and streams the answer to the page as it arrives.
+async fn stream_chat(system: &str, user: &str, max_tokens: u32, on_event: &Channel<ExplainEvent>) -> Result<(), String> {
+    let key = stored_key()?.ok_or("Add a Groq API key in Settings to use the AI features.")?;
     let response = client()?
         .post(format!("{ENDPOINT}/chat/completions"))
         .bearer_auth(key)
@@ -132,7 +186,7 @@ pub async fn explain(text: String, context: String, title: String, on_event: Cha
             "model": MODEL,
             "stream": true,
             "temperature": 0.3,
-            "max_completion_tokens": 700,
+            "max_completion_tokens": max_tokens,
             "reasoning_effort": "low",
             "include_reasoning": false,
             "messages": [
@@ -179,7 +233,7 @@ pub async fn explain(text: String, context: String, title: String, on_event: Cha
     }
 
     if !wrote {
-        return Err("Groq sent back an empty answer. Try selecting a little more text.".into());
+        return Err("Groq sent back an empty answer. Try again in a moment.".into());
     }
     on_event.send(ExplainEvent::Done).map_err(|e| e.to_string())
 }
