@@ -82,6 +82,25 @@ export const renamePath = (from, to) => {
   flush()
 }
 
+// The library moved to another folder: every book keeps its position, notes and stats.
+export const renameRoot = (from, to) => {
+  const norm = p => p.replace(/[\\/]+$/, '')
+  const old = norm(from)
+  const next = norm(to)
+  if (!old || old.toLowerCase() === next.toLowerCase()) return
+  const lower = old.toLowerCase()
+  for (const table of [state.books, state.meta, state.highlights, state.stats.books]) {
+    for (const key of Object.keys(table)) {
+      const k = key.toLowerCase()
+      if (k === lower || k.startsWith(`${lower}\\`) || k.startsWith(`${lower}/`)) {
+        table[next + key.slice(old.length)] = table[key]
+        delete table[key]
+      }
+    }
+  }
+  flush()
+}
+
 // Highlights, per book. See highlights.js for what each one holds.
 export const getHighlights = path => state.highlights[path] ?? []
 

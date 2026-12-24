@@ -1,9 +1,10 @@
 import { invoke } from '@tauri-apps/api/core'
-import { openPath, openUrl } from '@tauri-apps/plugin-opener'
+import { openUrl } from '@tauri-apps/plugin-opener'
+import { message, open as openDialog } from '@tauri-apps/plugin-dialog'
 import { THEMES, currentTheme, setTheme } from './appearance.js'
-import { saveSettings, settings } from './store.js'
+import { renameRoot, saveSettings, settings } from './store.js'
 import { getVersion } from '@tauri-apps/api/app'
-import { elevenVoices, kokoroStatus, loadKokoro } from './voices/index.js'
+import { KOKORO_VOICES, downloadVoice, elevenVoices, installedVoices, kokoroStatus, loadKokoro, removeVoice, voiceSample } from './voices/index.js'
 import { checkForUpdate, updateState } from './updates.js'
 
 // The Settings page in the library: theme, the library folder, read-aloud voices and API keys.
@@ -69,9 +70,52 @@ const themeGroup = () => {
   return section
 }
 
-const libraryGroup = root => {
-  const section = group('Library', 'Lectio reads the Book Library folder on your Desktop. Add books by dropping them into it; they are sorted into categories automatically.')
-  section.append(btn('Open library folder', () => openPath(root).catch(console.error)))
+// Pick where the library lives. Lectio keeps it in a "Book Library" folder at that place (or
+// uses the folder you picked, if it is one), and can move your books there.
+export const chooseLibraryLocation = async ({ root, books = [] }) => {
+  const picked = await openDialog({ directory: true, title: 'Choose where to keep your library' }).catch(() => null)
+  if (!picked) return false
+  const target = await invoke('library_target', { folder: picked })
+  if (target.toLowerCase() === root.toLowerCase()) return false
+  let moveBooks = false
+  if (books.length) {
+    const answer = await message(
+      `Move your ${books.length === 1 ? 'book' : `${books.length} books`} to the new location?\n\n${target}\n\nIf you don't move them, they stay in ${root} and Lectio shows the new location's books instead.`,
+      { title: 'Change library location', kind: 'info', buttons: { yes: 'Move books', no: 'Don’t move', cancel: 'Cancel' } },
+    )
+    if (answer === 'Cancel' || answer === 'cancel') return false
+    moveBooks = answer === 'Yes' || answer === 'yes' || answer === 'Move books'
+  }
+  const result = await invoke('set_library_location', { folder: picked, moveBooks })
+  if (moveBooks) renameRoot(root, result.root)
+  return true
+}
+
+const libraryGroup = ({ root, library, onChange }) => {
+  const section = group('Library', 'Books you add are copied into this folder and sorted into subfolders by subject. You can also drop books into it in File Explorer.')
+  const slot = el('div', 'set-ai')
+  const where = el('p', 'set-state set-path')
+  where.append(el('span', 'set-path-label', 'Location: '), el('span', 'set-path-value', root))
+  const state = el('p', 'set-error')
+  state.hidden = true
+  const actions = el('div', 'set-actions')
+  const change = btn('Change location…', async () => {
+    change.disabled = true
+    state.hidden = true
+    try {
+      if (await chooseLibraryLocation(library)) onChange?.()
+    } catch (error) {
+      state.hidden = false
+      state.textContent = String(error?.message ?? error)
+    }
+    change.disabled = false
+  }, 'btn primary')
+  actions.append(change, btn('Show in File Explorer', () => invoke('open_library_folder').catch(error => {
+    state.hidden = false
+    state.textContent = String(error?.message ?? error)
+  })))
+  slot.append(where, actions, state)
+  section.append(slot)
   return section
 }
 
@@ -166,6 +210,93 @@ const aiGroup = () => {
   return section
 }
 
+// Every Kokoro voice: hear a sample, download it, or remove it.
+const PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>'
+const STOP = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg>'
+
+const voiceList = () => {
+  const wrap = el('div', 'voice-list')
+  const sample = new Audio()
+  let playing = null
+  const stopSample = () => {
+    sample.pause()
+    if (playing) {
+      playing.innerHTML = PLAY
+      playing.setAttribute('aria-label', playing.dataset.label)
+      playing.title = playing.dataset.label
+    }
+    playing = null
+  }
+  sample.onended = stopSample
+
+  const render = async () => {
+    const have = await installedVoices({ fresh: true })
+    const rows = []
+    for (const [accent, title] of [['American', 'American English'], ['British', 'British English']]) {
+      rows.push(el('h4', 'voice-group', title))
+      for (const v of KOKORO_VOICES.filter(v => v.accent === accent)) {
+        const row = el('div', 'voice-row')
+        row.dataset.voice = v.id
+        const play = el('button', 'voice-play')
+        play.type = 'button'
+        play.dataset.label = `Play a sample of ${v.name}`
+        play.setAttribute('aria-label', play.dataset.label)
+        play.title = play.dataset.label
+        play.innerHTML = PLAY
+        play.addEventListener('click', () => {
+          const was = playing
+          stopSample()
+          if (was === play) return
+          sample.src = voiceSample(v.id)
+          sample.volume = settings.ttsVolume ?? 1
+          sample.play().catch(() => {})
+          playing = play
+          play.innerHTML = STOP
+          play.setAttribute('aria-label', 'Stop')
+          play.title = 'Stop'
+        })
+        const name = el('span', 'voice-name', v.name)
+        const meta = el('span', 'voice-meta', v.gender)
+        const status = el('span', 'voice-status', have.has(v.id) ? 'Installed' : '')
+        const action = have.has(v.id)
+          ? btn('Remove', async () => {
+            action.disabled = true
+            try {
+              await removeVoice(v.id)
+            } catch (error) {
+              status.textContent = String(error?.message ?? error)
+            }
+            render()
+          }, 'btn voice-action')
+          : btn('Download', async () => {
+            action.disabled = true
+            action.textContent = 'Downloading…'
+            try {
+              await downloadVoice(v.id)
+              render()
+            } catch (error) {
+              status.className = 'voice-status set-error'
+              status.textContent = 'Download failed'
+              status.title = String(error?.message ?? error)
+              action.disabled = false
+              action.textContent = 'Retry'
+            }
+          }, 'btn voice-action')
+        // One voice always stays, so read aloud works offline.
+        if (have.has(v.id) && have.size === 1) {
+          action.disabled = true
+          action.title = 'At least one voice stays installed'
+        }
+        row.append(play, name, meta, status, action)
+        rows.push(row)
+      }
+    }
+    wrap.replaceChildren(el('h4', 'set-sub voice-title', 'Voices'), el('p', 'set-note', 'Play a sample to hear a voice. Each voice is about 0.5 MB.'), ...rows)
+  }
+  render()
+  return wrap
+}
+
 const voiceGroup = () => {
   const section = group('Read aloud', 'Choose the voice that reads your books. You can also switch in the voice menu while listening.')
 
@@ -228,7 +359,7 @@ const voiceGroup = () => {
     )
   }
   showKokoro()
-  section.append(kokoroSlot)
+  section.append(kokoroSlot, voiceList())
 
   section.append(el('h3', 'set-sub', 'ElevenLabs'))
   section.append(el('p', 'set-note', 'Free accounts get about 10,000 characters a month, roughly a chapter. Lectio uses the Flash model, which costs half as much as the others.'))
@@ -291,9 +422,9 @@ const updatesGroup = () => {
   return section
 }
 
-export const renderSettings = (body, { root }) => {
+export const renderSettings = (body, { root, library, onChange }) => {
   const page = el('div', 'settings')
-  page.append(themeGroup(), libraryGroup(root), voiceGroup(), aiGroup(), updatesGroup())
+  page.append(themeGroup(), libraryGroup({ root, library, onChange }), voiceGroup(), aiGroup(), updatesGroup())
   body.append(page)
 }
 

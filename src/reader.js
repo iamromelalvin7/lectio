@@ -9,7 +9,7 @@ import { HIGHLIGHT_COLORS } from './highlights.js'
 import { highlightsMarkdown, safeFileName } from './export.js'
 import { FONTS, MARGINS, SPACINGS } from './typography.js'
 import { createSpeaker } from './tts.js'
-import { DEFAULT_KOKORO, KOKORO_VOICES, elevenVoices, engines, kokoroReady, loadKokoro } from './voices/index.js'
+import { DEFAULT_KOKORO, KOKORO_VOICES, elevenVoices, engines, installedVoices, kokoroReady, loadKokoro } from './voices/index.js'
 
 const $ = id => document.getElementById(id)
 const FONT_MIN = 10
@@ -924,20 +924,29 @@ const option = (value, text) => {
 }
 
 // The voice in use, as [engine, voice id].
-const chosenVoice = (elevenList, hasEleven) => {
+const chosenVoice = (elevenList, hasEleven, kokoroList) => {
   if (settings.ttsEngine === 'eleven' && hasEleven && elevenList?.length) {
     const v = elevenList.find(v => v.id === settings.ttsElevenVoice) ?? elevenList[0]
     return ['eleven', v.id]
   }
-  const k = KOKORO_VOICES.find(v => v.id === settings.ttsKokoroVoice)?.id ?? DEFAULT_KOKORO
+  const k = kokoroList.find(v => v.id === settings.ttsKokoroVoice)?.id ?? kokoroList[0]?.id ?? DEFAULT_KOKORO
   return ['kokoro', k]
+}
+
+// The installed Kokoro voices, in the catalogue's order. With none installed, Heart (which
+// downloads the first time it's used).
+const kokoroChoices = async () => {
+  const have = await installedVoices()
+  const list = KOKORO_VOICES.filter(v => have.has(v.id))
+  return list.length ? list : KOKORO_VOICES.filter(v => v.id === DEFAULT_KOKORO)
 }
 
 const fillVoices = async () => {
   const select = $('tts-voice')
   const local = document.createElement('optgroup')
   local.label = 'Kokoro (offline)'
-  local.append(...KOKORO_VOICES.map(v => option(`kokoro:${v.id}`, `${v.name} · ${v.note}`)))
+  const kokoroList = await kokoroChoices()
+  local.append(...kokoroList.map(v => option(`kokoro:${v.id}`, `${v.name} · ${v.accent}, ${v.gender.toLowerCase()}`)))
   const groups = [local]
   let elevenList = null
   const hasEleven = await invoke('eleven_key_status').catch(() => false)
@@ -954,7 +963,7 @@ const fillVoices = async () => {
     }
   }
   select.replaceChildren(...groups)
-  const [engine, voice] = chosenVoice(elevenList, hasEleven)
+  const [engine, voice] = chosenVoice(elevenList, hasEleven, kokoroList)
   select.value = `${engine}:${voice}`
   $('tts-rate').value = String(settings.ttsRate ?? 1)
   return [engine, voice]

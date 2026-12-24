@@ -237,3 +237,88 @@ async fn stream_chat(system: &str, user: &str, max_tokens: u32, on_event: &Chann
     }
     on_event.send(ExplainEvent::Done).map_err(|e| e.to_string())
 }
+
+/// What the page sends about each book to sort (all of it clipped, so a batch stays small).
+#[derive(serde::Deserialize)]
+pub struct BookToSort {
+    title: String,
+    author: String,
+    subjects: String,
+    contents: String,
+    opening: String,
+}
+
+#[derive(Serialize, serde::Deserialize, Default)]
+pub struct Placement {
+    category: String,
+    subcategory: String,
+}
+
+// A small, quick model is plenty for choosing a shelf; it thinks only briefly ("low").
+const SORT_MODEL: &str = "openai/gpt-oss-20b";
+
+/// Sorts a batch of books into the library's categories. `options` has one line per category:
+/// "Category: Sub, Sub, …" (the taxonomy and the reader's own folders). One answer per book, in
+/// order; an empty category means the model wasn't sure, and the page decides offline.
+#[tauri::command]
+pub async fn ai_sort_books(books: Vec<BookToSort>, options: Vec<String>) -> Result<Vec<Placement>, String> {
+    if books.is_empty() {
+        return Ok(Vec::new());
+    }
+    if books.len() > 12 {
+        return Err("Sort at most 12 books at a time.".into());
+    }
+    let key = stored_key()?.ok_or("Add a Groq API key in Settings to sort with AI.")?;
+    let list = options.iter().take(200).map(|line| clip(line, 600)).collect::<Vec<_>>().join("\n");
+    let shelf = books
+        .iter()
+        .enumerate()
+        .map(|(i, b)| {
+            format!(
+                "Book {i}\nTitle: {}\nAuthor: {}\nSubjects: {}\nContents: {}\nOpening: {}",
+                clip(&b.title, 200),
+                clip(&b.author, 120),
+                clip(&b.subjects, 300),
+                clip(&b.contents, 900),
+                clip(&b.opening, 700)
+            )
+        })
+        .collect::<Vec<_>>()
+        .join("\n\n");
+    let system = "You sort books into a personal library. Choose exactly one category for each book from the list, by its main subject, and the best subcategory for it. Use a listed subcategory when one fits; otherwise give a short, plain new subcategory name in Title Case. If you can't tell what a book is about, use an empty category. Answer only with JSON: {\"books\":[{\"book\":0,\"category\":\"…\",\"subcategory\":\"…\"}]}, one entry per book, in order.";
+    let user = format!("Categories (Category: subcategories):\n{list}\n\nBooks:\n\n{shelf}");
+    let response = client()?
+        .post(format!("{ENDPOINT}/chat/completions"))
+        .bearer_auth(key)
+        .timeout(Duration::from_secs(60))
+        .json(&json!({
+            "model": SORT_MODEL,
+            "temperature": 0,
+            "max_completion_tokens": 120 * books.len() as u32 + 600,
+            "reasoning_effort": "low",
+            "include_reasoning": false,
+            "response_format": { "type": "json_object" },
+            "messages": [
+                { "role": "system", "content": system },
+                { "role": "user", "content": user },
+            ],
+        }))
+        .send()
+        .await
+        .map_err(|_| offline())?;
+    if !response.status().is_success() {
+        return Err(failure(response).await);
+    }
+    let body: Value = response.json().await.map_err(|_| offline())?;
+    let content = body["choices"][0]["message"]["content"].as_str().unwrap_or("{}");
+    let answer: Value = serde_json::from_str(content).map_err(|_| "Groq's answer wasn't readable.".to_string())?;
+    let mut out: Vec<Placement> = (0..books.len()).map(|_| Placement::default()).collect();
+    for item in answer["books"].as_array().into_iter().flatten() {
+        let Some(i) = item["book"].as_u64().map(|i| i as usize).filter(|i| *i < out.len()) else { continue };
+        out[i] = Placement {
+            category: clip(item["category"].as_str().unwrap_or(""), 80),
+            subcategory: clip(item["subcategory"].as_str().unwrap_or(""), 80),
+        };
+    }
+    Ok(out)
+}

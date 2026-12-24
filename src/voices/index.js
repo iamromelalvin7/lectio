@@ -4,24 +4,79 @@ import { Channel, invoke } from '@tauri-apps/api/core'
 // Kokoro: a worker turns the text into phoneme ids, and Rust makes the speech offline.
 // ElevenLabs: Rust sends the text with the key from Windows Credential Manager.
 
-// Kokoro's better-rated English voices (the rest sound rough).
+// Every English Kokoro voice. The recommended ones (the better-rated) are ticked by default in
+// the installer; the rest can be added from Settings. scripts/kokoro.mjs and the installer's
+// voice list (src-tauri/installer/voices.nsh) are made from this list.
+const voice = (id, name, recommended = false) => ({
+  id,
+  name,
+  accent: id[0] === 'b' ? 'British' : 'American',
+  gender: id[1] === 'f' ? 'Female' : 'Male',
+  recommended,
+})
+
 export const KOKORO_VOICES = [
-  ['af_heart', 'Heart', 'American'],
-  ['af_bella', 'Bella', 'American'],
-  ['af_nicole', 'Nicole', 'American, soft'],
-  ['af_aoede', 'Aoede', 'American'],
-  ['af_kore', 'Kore', 'American'],
-  ['af_sarah', 'Sarah', 'American'],
-  ['am_michael', 'Michael', 'American'],
-  ['am_fenrir', 'Fenrir', 'American'],
-  ['am_puck', 'Puck', 'American'],
-  ['bf_emma', 'Emma', 'British'],
-  ['bf_isabella', 'Isabella', 'British'],
-  ['bm_george', 'George', 'British'],
-  ['bm_fable', 'Fable', 'British'],
-].map(([id, name, note]) => ({ id, name, note }))
+  voice('af_heart', 'Heart', true),
+  voice('af_bella', 'Bella', true),
+  voice('af_nicole', 'Nicole', true),
+  voice('af_aoede', 'Aoede', true),
+  voice('af_kore', 'Kore', true),
+  voice('af_sarah', 'Sarah', true),
+  voice('af_alloy', 'Alloy'),
+  voice('af_jessica', 'Jessica'),
+  voice('af_nova', 'Nova'),
+  voice('af_river', 'River'),
+  voice('af_sky', 'Sky'),
+  voice('am_michael', 'Michael', true),
+  voice('am_fenrir', 'Fenrir', true),
+  voice('am_puck', 'Puck', true),
+  voice('am_adam', 'Adam'),
+  voice('am_echo', 'Echo'),
+  voice('am_eric', 'Eric'),
+  voice('am_liam', 'Liam'),
+  voice('am_onyx', 'Onyx'),
+  voice('am_santa', 'Santa'),
+  voice('bf_emma', 'Emma', true),
+  voice('bf_isabella', 'Isabella', true),
+  voice('bf_alice', 'Alice'),
+  voice('bf_lily', 'Lily'),
+  voice('bm_george', 'George', true),
+  voice('bm_fable', 'Fable', true),
+  voice('bm_daniel', 'Daniel'),
+  voice('bm_lewis', 'Lewis'),
+]
 
 export const DEFAULT_KOKORO = 'af_heart'
+
+// The voices on this computer: id -> 'built-in' (chosen in the installer) or 'downloaded'.
+let installed = null
+export const installedVoices = ({ fresh = false } = {}) => {
+  if (fresh) installed = null
+  installed ??= invoke('kokoro_voices')
+    .then(list => new Map(list.map(v => [v.id, v.source])))
+    .catch(() => new Map())
+  return installed
+}
+const changed = () => {
+  installed = null
+  window.dispatchEvent(new Event('lectio:voices'))
+}
+export const downloadVoice = async id => {
+  try {
+    await invoke('kokoro_download_voice', { voice: id })
+  } catch (error) {
+    const message = String(error?.message ?? error)
+    throw new Error(/internet|download/i.test(message) ? 'Couldn’t download the voice. Check your connection and try again.' : message)
+  } finally {
+    changed()
+  }
+}
+export const removeVoice = async id => {
+  await invoke('kokoro_remove_voice', { voice: id })
+  changed()
+}
+// A short sample of each voice ships with the app, so any voice can be heard before downloading.
+export const voiceSample = id => `/voices/samples/${id}.wav`
 
 // ---- Kokoro ----
 

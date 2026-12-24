@@ -2,8 +2,9 @@
 //!
 //! The page turns text into Kokoro's phoneme ids (that part is quick and lives in a web worker);
 //! this module turns the ids into speech. The installer ships the model (about 90 MB) and the
-//! voices (half a MB each). An install without them (Lectio 1.0) downloads them once from
-//! Hugging Face into the app's data folder instead, so reading aloud works offline either way.
+//! voices chosen while installing (half a MB each); more voices download from Hugging Face into
+//! the app's data folder from Settings. An install without the model (Lectio 1.0) downloads it
+//! once the same way, so reading aloud works offline either way.
 
 use futures_util::StreamExt;
 use ort::session::{builder::GraphOptimizationLevel, Session};
@@ -110,6 +111,72 @@ async fn ensure_voice(app: &AppHandle, voice: &str) -> Result<PathBuf, String> {
 }
 
 /// "built-in" (came with the installer), "downloaded", or "missing".
+/// Where a voice file is installed: with the app (chosen in the installer), or downloaded.
+fn voice_files(app: &AppHandle, voice: &str) -> Vec<PathBuf> {
+    let name = format!("{voice}.bin");
+    let mut out = Vec::new();
+    if let Ok(dir) = app.path().resource_dir() {
+        out.push(dir.join("kokoro").join("voices").join(&name));
+    }
+    if let Ok(dir) = dir(app) {
+        out.push(dir.join("voices").join(&name));
+    }
+    out
+}
+
+#[derive(Serialize)]
+pub struct InstalledVoice {
+    id: String,
+    /// "built-in" (installed with Lectio) or "downloaded".
+    source: &'static str,
+}
+
+/// The Kokoro voices on this computer.
+#[tauri::command]
+pub fn kokoro_voices(app: AppHandle) -> Result<Vec<InstalledVoice>, String> {
+    let mut out: Vec<InstalledVoice> = Vec::new();
+    let mut dirs = Vec::new();
+    if let Ok(dir) = app.path().resource_dir() {
+        dirs.push((dir.join("kokoro").join("voices"), "built-in"));
+    }
+    dirs.push((dir(&app)?.join("voices"), "downloaded"));
+    for (folder, source) in dirs {
+        let Ok(entries) = std::fs::read_dir(&folder) else { continue };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) != Some("bin") {
+                continue;
+            }
+            let Some(id) = path.file_stem().and_then(|s| s.to_str()) else { continue };
+            if valid_voice(id) && !out.iter().any(|v| v.id == id) {
+                out.push(InstalledVoice { id: id.to_string(), source });
+            }
+        }
+    }
+    Ok(out)
+}
+
+#[tauri::command]
+pub async fn kokoro_download_voice(app: AppHandle, voice: String) -> Result<(), String> {
+    if !valid_voice(&voice) {
+        return Err("That isn't a Kokoro voice.".into());
+    }
+    ensure_voice(&app, &voice).await.map(|_| ())
+}
+
+#[tauri::command]
+pub fn kokoro_remove_voice(app: AppHandle, voice: String) -> Result<(), String> {
+    if !valid_voice(&voice) {
+        return Err("That isn't a Kokoro voice.".into());
+    }
+    for path in voice_files(&app, &voice) {
+        if path.exists() {
+            std::fs::remove_file(&path).map_err(|e| format!("Couldn't remove the voice: {e}"))?;
+        }
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub fn kokoro_status(app: AppHandle) -> Result<&'static str, String> {
     let (model, bundled) = model_path(&app)?;

@@ -37,9 +37,196 @@ struct Library {
     books: Vec<Book>,
 }
 
-fn library_root(app: &AppHandle) -> Result<PathBuf, String> {
+const LIBRARY_FOLDER: &str = "Book Library";
+
+// Where the library lives is kept in the app's config folder; until it's changed it's the
+// "Book Library" folder on the Desktop (where Lectio 1.0 kept it).
+fn location_file(app: &AppHandle) -> Result<PathBuf, String> {
+    Ok(app.path().app_config_dir().map_err(|e| e.to_string())?.join("library.json"))
+}
+
+fn default_root(app: &AppHandle) -> Result<PathBuf, String> {
     let desktop = app.path().desktop_dir().map_err(|e| e.to_string())?;
-    Ok(desktop.join("Book Library"))
+    Ok(desktop.join(LIBRARY_FOLDER))
+}
+
+fn library_root(app: &AppHandle) -> Result<PathBuf, String> {
+    let saved = location_file(app)
+        .ok()
+        .and_then(|f| fs::read_to_string(f).ok())
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+        .and_then(|v| v["root"].as_str().map(PathBuf::from))
+        .filter(|p| p.is_absolute());
+    match saved {
+        Some(root) => Ok(root),
+        None => default_root(app),
+    }
+}
+
+// Books open through the asset protocol, which may only read inside the library.
+fn allow_library(app: &AppHandle, root: &Path) {
+    let _ = app.asset_protocol_scope().allow_directory(root, true);
+}
+
+// The library folder for a place you picked: that folder if it's already called "Book Library"
+// (or already holds books in category folders), otherwise a "Book Library" folder inside it.
+fn target_for(folder: &Path) -> PathBuf {
+    let named = folder.file_name().and_then(|n| n.to_str()).map(|n| n.eq_ignore_ascii_case(LIBRARY_FOLDER)).unwrap_or(false);
+    if named {
+        folder.to_path_buf()
+    } else {
+        folder.join(LIBRARY_FOLDER)
+    }
+}
+
+#[tauri::command]
+fn library_target(folder: String) -> Result<String, String> {
+    let folder = PathBuf::from(folder);
+    if !folder.is_absolute() {
+        return Err("Choose a folder on this computer.".into());
+    }
+    Ok(target_for(&folder).to_string_lossy().into_owned())
+}
+
+#[derive(Serialize)]
+struct Location {
+    root: String,
+}
+
+/// Moves everything in `from` into `to`, merging folders and never overwriting a file.
+fn move_tree(from: &Path, to: &Path) -> Result<(), String> {
+    fs::create_dir_all(to).map_err(|e| format!("Couldn't create {}: {e}", to.display()))?;
+    for entry in fs::read_dir(from).map_err(|e| e.to_string())?.flatten() {
+        let source = entry.path();
+        let mut target = to.join(entry.file_name());
+        if source.is_dir() {
+            if target.exists() || fs::rename(&source, &target).is_err() {
+                // Merge into the folder that's there, or copy across drives.
+                move_tree(&source, &target)?;
+                let _ = fs::remove_dir(&source);
+            }
+            continue;
+        }
+        target = unique_path(&target);
+        if fs::rename(&source, &target).is_err() {
+            fs::copy(&source, &target).map_err(|e| format!("Couldn't move {}: {e}", source.display()))?;
+            fs::remove_file(&source).map_err(|e| e.to_string())?;
+        }
+    }
+    Ok(())
+}
+
+/// "name.ext", or "name (2).ext" and so on when that's taken.
+fn unique_path(target: &Path) -> PathBuf {
+    if !target.exists() {
+        return target.to_path_buf();
+    }
+    let dir = target.parent().map(Path::to_path_buf).unwrap_or_default();
+    let stem = target.file_stem().and_then(|s| s.to_str()).unwrap_or("book").to_string();
+    let ext = target.extension().and_then(|s| s.to_str()).map(|e| format!(".{e}")).unwrap_or_default();
+    (2..).map(|n| dir.join(format!("{stem} ({n}){ext}"))).find(|p| !p.exists()).unwrap()
+}
+
+fn same_place(a: &Path, b: &Path) -> bool {
+    let a = fs::canonicalize(a).unwrap_or_else(|_| a.to_path_buf());
+    let b = fs::canonicalize(b).unwrap_or_else(|_| b.to_path_buf());
+    a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
+}
+
+fn inside(child: &Path, parent: &Path) -> bool {
+    let c = fs::canonicalize(child).unwrap_or_else(|_| child.to_path_buf()).to_string_lossy().to_lowercase();
+    let p = fs::canonicalize(parent).unwrap_or_else(|_| parent.to_path_buf()).to_string_lossy().to_lowercase();
+    c.starts_with(&format!("{}\\", p.trim_end_matches('\\')))
+}
+
+#[tauri::command]
+async fn set_library_location(app: AppHandle, folder: String, move_books: bool) -> Result<Location, String> {
+    let folder = PathBuf::from(folder);
+    if !folder.is_absolute() || !folder.is_dir() {
+        return Err("Choose a folder on this computer.".into());
+    }
+    let target = target_for(&folder);
+    let old = library_root(&app)?;
+    if same_place(&old, &target) {
+        return Ok(Location { root: old.to_string_lossy().into_owned() });
+    }
+    if move_books && old.is_dir() {
+        if inside(&target, &old) {
+            return Err("The new location can't be inside the current library.".into());
+        }
+        let (from, to) = (old.clone(), target.clone());
+        tauri::async_runtime::spawn_blocking(move || {
+            move_tree(&from, &to)?;
+            let _ = fs::remove_dir(&from);
+            Ok::<(), String>(())
+        })
+        .await
+        .map_err(|e| e.to_string())??;
+    }
+    fs::create_dir_all(&target).map_err(|e| format!("Couldn't create the library folder: {e}"))?;
+    let file = location_file(&app)?;
+    if let Some(dir) = file.parent() {
+        fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    }
+    let root = target.to_string_lossy().into_owned();
+    fs::write(&file, serde_json::json!({ "root": root }).to_string()).map_err(|e| format!("Couldn't save the location: {e}"))?;
+    allow_library(&app, &target);
+    Ok(Location { root })
+}
+
+#[tauri::command]
+fn open_library_folder(app: AppHandle) -> Result<(), String> {
+    use tauri_plugin_opener::OpenerExt;
+    let root = library_root(&app)?;
+    fs::create_dir_all(&root).map_err(|e| format!("Couldn't create the library folder: {e}"))?;
+    app.opener().open_path(root.to_string_lossy(), None::<&str>).map_err(|e| e.to_string())
+}
+
+#[derive(Serialize)]
+struct Imported {
+    added: Vec<String>,
+    skipped: usize,
+}
+
+/// Copies books from anywhere into the top of the library, where they're sorted into folders.
+/// The originals stay where they are; a book that's already in the library is skipped.
+#[tauri::command]
+async fn import_books(app: AppHandle, paths: Vec<String>) -> Result<Imported, String> {
+    let root = library_root(&app)?;
+    fs::create_dir_all(&root).map_err(|e| format!("Couldn't create the library folder: {e}"))?;
+    allow_library(&app, &root);
+    tauri::async_runtime::spawn_blocking(move || {
+        // What's there already, by file name and size.
+        let mut have = std::collections::HashSet::new();
+        for entry in WalkDir::new(&root).into_iter().flatten() {
+            if entry.file_type().is_file() {
+                if let Ok(meta) = entry.metadata() {
+                    have.insert((entry.file_name().to_string_lossy().to_lowercase(), meta.len()));
+                }
+            }
+        }
+        let mut added = Vec::new();
+        let mut skipped = 0;
+        for path in paths {
+            let source = PathBuf::from(&path);
+            let ext = source.extension().and_then(|e| e.to_str()).unwrap_or("").to_lowercase();
+            let Ok(meta) = fs::metadata(&source) else { continue };
+            if !meta.is_file() || !FORMATS.contains(&ext.as_str()) {
+                continue;
+            }
+            let Some(name) = source.file_name() else { continue };
+            if inside(&source, &root) || !have.insert((name.to_string_lossy().to_lowercase(), meta.len())) {
+                skipped += 1;
+                continue;
+            }
+            let target = unique_path(&root.join(name));
+            fs::copy(&source, &target).map_err(|e| format!("Couldn't copy {}: {e}", source.display()))?;
+            added.push(target.to_string_lossy().into_owned());
+        }
+        Ok(Imported { added, skipped })
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 fn covers_dir(app: &AppHandle) -> Result<PathBuf, String> {
@@ -196,7 +383,7 @@ fn move_book(
     let source_canon = fs::canonicalize(&source).map_err(|e| e.to_string())?;
     let root_canon = fs::canonicalize(&root).map_err(|e| e.to_string())?;
     if !source_canon.starts_with(&root_canon) || !source.is_file() {
-        return Err("That file is not in the Book Library".into());
+        return Err("That file is not in your library".into());
     }
 
     let mut target_dir = child_dir(&root, &clean_folder_name(&category)?);
@@ -395,10 +582,18 @@ pub fn run() {
         .plugin(tauri_plugin_process::init())
         .setup(|app| {
             app.manage(dictionary::init(app.handle()));
+            if let Ok(root) = library_root(app.handle()) {
+                allow_library(app.handle(), &root);
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             list_books,
+            library_target,
+            set_library_location,
+            open_library_folder,
+            import_books,
+            ai::ai_sort_books,
             move_book,
             save_cover,
             save_text,
@@ -417,6 +612,9 @@ pub fn run() {
             voice::eleven_voices,
             voice::eleven_speak,
             kokoro::kokoro_status,
+            kokoro::kokoro_voices,
+            kokoro::kokoro_download_voice,
+            kokoro::kokoro_remove_voice,
             kokoro::kokoro_prepare,
             kokoro::kokoro_speak
         ])

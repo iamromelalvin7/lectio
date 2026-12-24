@@ -45,3 +45,34 @@ test.describe('Settings: updates', () => {
     await expect(page.locator('#update-bar')).toBeHidden()
   })
 })
+
+test.describe('Settings: Kokoro voices', () => {
+  test('lists every voice with a sample, and downloads and removes a voice', async ({ page }) => {
+    test.setTimeout(90_000)
+    await page.locator('#open-settings').click()
+    const rows = page.locator('.voice-row')
+    await expect(rows).toHaveCount(28)
+    const installed = (await invoke(page, 'kokoro_voices')).map(v => v.id)
+    for (const id of installed) await expect(page.locator(`.voice-row[data-voice="${id}"] .voice-status`)).toHaveText('Installed')
+
+    // A sample plays (muted in tests) and the button turns into Stop.
+    const heart = page.locator('.voice-row[data-voice="af_heart"] .voice-play')
+    await heart.click()
+    await expect(heart).toHaveAttribute('aria-label', 'Stop')
+    await heart.click()
+    await expect(heart).toHaveAttribute('aria-label', 'Play a sample of Heart')
+    const sample = await page.evaluate(async () => (await fetch('/voices/samples/am_santa.wav')).headers.get('content-type'))
+    expect(sample).toContain('audio')
+
+    // A voice that isn't installed downloads, then can be removed again.
+    const id = ['am_santa', 'bm_lewis', 'af_sky'].find(v => !installed.includes(v))
+    test.skip(!id, 'All test voices are already installed')
+    const row = page.locator(`.voice-row[data-voice="${id}"]`)
+    await row.getByRole('button', { name: 'Download' }).click()
+    await expect(row.locator('.voice-status')).toHaveText('Installed', { timeout: 60_000 })
+    expect((await invoke(page, 'kokoro_voices')).map(v => v.id)).toContain(id)
+    await row.getByRole('button', { name: 'Remove' }).click()
+    await expect(row.getByRole('button', { name: 'Download' })).toBeVisible()
+    expect((await invoke(page, 'kokoro_voices')).map(v => v.id)).not.toContain(id)
+  })
+})

@@ -4,26 +4,29 @@
 
 <p align="center">A calm desktop reader for your own book folder. Windows, offline first.</p>
 
-Lectio reads the **Book Library** folder on your Desktop and turns it into a library. Drop a book into the folder and it appears, sorted into a category. There is no account, no sync and no database: your books stay where they are, and Lectio keeps its notes in its own app data.
+Lectio keeps your books in a **Book Library** folder, wherever you choose, and turns it into a library. Add books from anywhere on your computer and Lectio copies them in and sorts them into categories. There is no account, no sync and no database: your books are ordinary files in ordinary folders, and Lectio keeps its notes in its own app data.
 
 ## Download
 
-Get the installer from the [latest release](https://github.com/iamromelalvin7/lectio/releases/latest): `Lectio_1.0.0_x64-setup.exe`. It installs for your user only, so it doesn't need admin rights.
+Get the installer from the [latest release](https://github.com/iamromelalvin7/lectio/releases/latest): `Lectio_<version>_x64-setup.exe`. It installs for your user only, so it doesn't need admin rights. While installing, you choose which read-aloud voices to include, and can play a sample of each.
 
 The installer isn't code-signed, so Windows SmartScreen may warn you the first time. Choose **More info**, then **Run anyway**.
 
 ## Getting started
 
-1. Create a folder named `Book Library` on your Desktop.
-2. Put your books in it. Subfolders are fine.
-3. Open Lectio. Books are grouped into categories (Programming, Engineering, Mathematics, Self-help and so on) from their titles and metadata.
+1. Open Lectio and choose **Add books** (or drag books onto the window). Pick as many as you like.
+2. Lectio copies them into your library and sorts each into a category and subcategory (Programming › Python, Self-Help › Habits and so on). With a Groq key it sorts with AI; without one, an offline classifier reads each book's title, metadata and contents.
+3. The library starts as `Book Library` on your Desktop. To keep it somewhere else, use **Change location** on the empty library or in **Settings → Library**; Lectio can move your books there.
+
+You can also drop books straight into the library folder in File Explorer: they're sorted the same way. Folders you make yourself are kept.
 
 **Supported formats:** EPUB, PDF, MOBI, AZW / AZW3, FB2, CBZ and plain text.
 
 ## Features
 
 **Library**
-- Automatic categories, with a sidebar you can collapse to an icon rail.
+- **Add books** from anywhere (several at once, or by dragging them in), sorted into categories automatically, with a sidebar you can collapse to an icon rail.
+- Keep the library in any folder, and move it later from Settings.
 - Search, covers, progress bars and an optional "group series" view.
 - **Continue reading** at the top, and sorting by title, author, recently read or progress.
 - **Search inside your books:** the library search also finds words in the text of every book, and opens the book at the match. Lectio indexes your books in the background, on your computer.
@@ -65,7 +68,9 @@ The installer isn't code-signed, so Windows SmartScreen may warn you the first t
 
 ## Read aloud voices
 
-**Kokoro** (the default) is free and works offline from the first launch: the voice model and all 13 voices come with the installer (that's why it's about 100 MB). Nothing you read leaves your computer. On a typical laptop it makes speech about twice as fast as it's read.
+**Kokoro** (the default) is free and works offline from the first launch: the voice model comes with the installer (that's why it's about 100 MB), along with the voices you pick on its **Choose voices** page. Nothing you read leaves your computer. On a typical laptop it makes speech about twice as fast as it's read.
+
+There are 28 English voices (American and British, female and male). **Settings → Read aloud → Voices** plays a sample of each, downloads more (about 0.5 MB each) and removes ones you don't use. The voice menu in the read-aloud bar lists the voices you have.
 
 **ElevenLabs** (optional) has the most lifelike voices, but needs internet and uses your ElevenLabs credits. A free account gets about 10,000 characters a month, roughly a chapter.
 
@@ -76,7 +81,7 @@ You can switch between Kokoro and ElevenLabs voices at any time from the voice m
 
 ## Updates
 
-Lectio checks its GitHub releases for a new version when it starts and every few hours. When there is one, a slim bar under the title bar offers **Update and restart** or **Later**; nothing pops up, and Lectio never restarts on its own. With **Settings → Updates → Install updates automatically** on (the default), the update downloads in the background first, so updating is a single restart. Settings also has **Check for updates**.
+Lectio checks its GitHub releases for a new version when it starts and every few hours. When there is one, a slim bar under the title bar offers **Update now** or **Later**; nothing pops up, and Lectio never restarts on its own. With **Settings → Updates → Download updates automatically** on (the default), the update downloads in the background first, and the bar offers **Restart to update**. Updates keep the voices you have. Settings also has **Check for updates**.
 
 Lectio 1.0.0 has no updater, so install 1.1.0 once by hand; later versions arrive by themselves.
 
@@ -87,7 +92,9 @@ Lectio 1.0.0 has no updater, so install 1.1.0 once by hand; later versions arriv
 1. Create a key at [console.groq.com/keys](https://console.groq.com/keys).
 2. In Lectio, open **Settings → AI explanations** and paste the key.
 
-The key is stored in Windows Credential Manager, not in a file, and is only sent to Groq, with the passage or chapter you asked about. Everything else in Lectio works without a key.
+The same key also sorts books you add: Lectio sends Groq each new book's title, author, subjects, a few lines of its contents and its opening (never the whole book). Without a key, books are sorted offline.
+
+The key is stored in Windows Credential Manager, not in a file, and is only sent to Groq, with the passage, chapter or book details involved. Everything else in Lectio works without a key.
 
 ## Keyboard
 

@@ -1,4 +1,6 @@
 import { invoke } from '@tauri-apps/api/core'
+import { open as openDialog } from '@tauri-apps/plugin-dialog'
+import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { coverSrc, resetCoverQueue, showCover, watchCover } from './covers.js'
 import { classify, extractTags } from './classify.js'
 import { onThemeChange } from './appearance.js'
@@ -51,6 +53,10 @@ const tagsOf = book => {
 
 export const initLibrary = open => {
   onOpen = open
+  $('add-books').addEventListener('click', () => addBooks())
+  watchDrops()
+  // Tests can't use the file picker or drag files in, so development builds expose these.
+  if (import.meta.env.DEV) Object.assign(window, { __lectioAddBooks: addBooks, __lectioRefresh: refresh })
 
   $('search').addEventListener('input', e => {
     query = e.target.value.trim().toLowerCase()
@@ -229,18 +235,12 @@ export const render = () => {
   $('open-stats').toggleAttribute('aria-current', page === 'stats')
   $('open-cards').toggleAttribute('aria-current', page === 'cards')
   $('shelf').classList.toggle('is-settings', Boolean(page))
-  if (page === 'settings') return renderSettings(body, { root: library.root })
+  if (page === 'settings') return renderSettings(body, { root: library.root, library, onChange: () => refresh({ force: true }) })
   if (page === 'stats') return renderStats(body)
   if (page === 'cards') return renderCards(body)
 
-  if (!library.exists) {
-    body.append(emptyState('There is no Book Library folder yet.',
-      'Create a folder named “Book Library” on your Desktop and drop books into it. Lectio sorts them into categories for you.'))
-    return
-  }
-  if (!library.books.length) {
-    body.append(emptyState('Your library is empty.',
-      `Drop ${FORMATS} files into ${library.root}. Lectio sorts each one into a category and subcategory.`))
+  if (!library.exists || !library.books.length) {
+    body.append(welcome())
     return
   }
 
@@ -640,28 +640,59 @@ const readingStatus = book => {
   return row
 }
 
+// An empty library: add books, and see (or change) where they'll be kept.
+const welcome = () => {
+  const box = emptyState('Your library is empty',
+    `Add books from anywhere on your computer, or drag them here. Lectio copies them into your library and sorts them by subject. It reads ${FORMATS}.`)
+  const add = el('button', 'btn primary', 'Add books')
+  add.type = 'button'
+  add.addEventListener('click', () => addBooks())
+  const where = el('p', 'empty-where')
+  where.append(`Library location: ${library.root} `)
+  const change = el('button', 'text-link', 'Change')
+  change.type = 'button'
+  change.addEventListener('click', async () => {
+    const { chooseLibraryLocation } = await import('./settings.js')
+    if (await chooseLibraryLocation(library)) refresh({ force: true })
+  })
+  where.append(change)
+  box.append(add, where)
+  return box
+}
+
 const emptyState = (title, detail) => {
   const box = el('div', 'empty')
   box.append(el('p', 'empty-title', title), el('p', 'empty-detail', detail))
   return box
 }
 
-// Auto-sorting: books dropped straight into Book Library get a category and subcategory.
+// Auto-sorting: books added to the library (or dropped straight into its folder) get a category
+// and subcategory. With a Groq key the AI sorts them, a batch at a time, choosing from the
+// taxonomy and your own folders; without one (or if it fails) the offline classifier does.
 // Books already inside a category folder are never moved, so manual choices always win.
 let sorting = false
+let sortAgain = false
 
 const autoSort = async () => {
-  if (sorting) return
+  if (sorting) {
+    sortAgain = true
+    return
+  }
   const pending = library.books.filter(b => !b.category)
   if (!pending.length) return
   sorting = true
+  const placed = []
   try {
+    if (pending.length > 1) toast(`Sorting ${plural(pending.length, 'book')}…`, { stay: true })
+    const plans = await planPlacements(pending)
     for (const book of pending) {
+      const plan = plans.get(book.path)
+      if (!plan) continue
       try {
-        const placed = await placeNewBook(book)
-        toast(placed.category === UNCATEGORISED
-          ? `Couldn't place “${book.title}” with confidence. It's in Uncategorised.`
-          : `Sorted “${book.title}” into ${[placed.category, placed.subcategory].filter(Boolean).join(' › ')}`)
+        const newPath = await invoke('move_book', { path: book.path, category: plan.target.category, subcategory: plan.target.subcategory ?? null })
+        renamePath(book.path, newPath)
+        saveMeta(newPath, plan.meta)
+        placed.push({ book, target: plan.target })
       } catch (error) {
         console.error('auto-sort failed', book.path, error)
       }
@@ -669,47 +700,153 @@ const autoSort = async () => {
   } finally {
     sorting = false
   }
+  if (placed.length) toast(sortSummary(placed))
+  await refresh({ force: true })
+  if (sortAgain) {
+    sortAgain = false
+    autoSort()
+  }
+}
+
+const sortSummary = placed => {
+  const unsure = placed.filter(p => p.target.category === UNCATEGORISED)
+  if (placed.length === 1) {
+    const { book, target } = placed[0]
+    return unsure.length
+      ? `Couldn't place “${book.title}” with confidence. It's in Uncategorised.`
+      : `Sorted “${book.title}” into ${[target.category, target.subcategory].filter(Boolean).join(' › ')}`
+  }
+  const sure = placed.length - unsure.length
+  const categories = new Set(placed.filter(p => p.target.category !== UNCATEGORISED).map(p => p.target.category))
+  const main = sure ? `Sorted ${plural(sure, 'book')} into ${categories.size} ${categories.size === 1 ? 'category' : 'categories'}.` : ''
+  const rest = unsure.length ? ` ${plural(unsure.length, 'book')} couldn't be placed with confidence and ${unsure.length === 1 ? 'is' : 'are'} in Uncategorised.` : ''
+  return (main + rest).trim()
+}
+
+const AI_BATCH = 8
+
+// Where each pending book goes: path -> { target: { category, subcategory }, meta }.
+const planPlacements = async pending => {
+  const plans = new Map()
+  const rest = []
+  for (const book of pending) {
+    const series = parseSeries(book.title)
+    const sibling = series && library.books.find(b =>
+      b !== book && b.category && b.category !== UNCATEGORISED &&
+      parseSeries(b.title)?.name.toLowerCase() === series.name.toLowerCase())
+    if (sibling) plans.set(book.path, { target: { category: sibling.category, subcategory: sibling.subcategory }, meta: { source: 'series', confidence: 1 } })
+    else rest.push(book)
+  }
+  if (!rest.length) return plans
+
+  const { extractInfo } = await import('./extract.js')
+  const infos = []
+  for (const book of rest) infos.push(await extractInfo(book).catch(() => ({ title: book.title })))
+  const offline = infos.map(info => classify(info))
+
+  const ai = await invoke('ai_key_status').catch(() => false)
+  const suggested = ai ? await aiPlacements(rest, infos) : new Map()
+
+  rest.forEach((book, i) => {
+    const result = offline[i]
+    const pick = suggested.get(i)
+    const meta = { tags: result.tags, suggestions: result.suggestions, author: infos[i].author }
+    if (pick) plans.set(book.path, { target: pick, meta: { ...meta, source: 'ai', confidence: 0.9 } })
+    else plans.set(book.path, { target: result, meta: { ...meta, source: result.confident ? 'auto' : 'review', confidence: result.confidence } })
+  })
+  return plans
+}
+
+// The categories the AI may choose from: the taxonomy, plus folders you made yourself.
+const sortOptions = () => {
+  const own = new Map()
+  for (const b of library.books) {
+    if (!b.category || b.category === UNCATEGORISED) continue
+    const subs = own.get(b.category) ?? new Set()
+    if (b.subcategory) subs.add(b.subcategory)
+    own.set(b.category, subs)
+  }
+  const lines = TAXONOMY.map(c => {
+    const subs = new Set([...c.subs, ...(own.get(c.name) ?? [])])
+    own.delete(c.name)
+    return `${c.name}: ${[...subs].join(', ')}`
+  })
+  for (const [name, subs] of own) lines.push(`${name}: ${[...subs].join(', ')}`)
+  return lines
+}
+
+const aiPlacements = async (books, infos) => {
+  const out = new Map()
+  const options = sortOptions()
+  const known = new Map(options.map(line => {
+    const [name, subs] = line.split(/:\s*/)
+    return [name.toLowerCase(), { name, subs: (subs ?? '').split(', ').filter(Boolean) }]
+  }))
+  for (let at = 0; at < books.length; at += AI_BATCH) {
+    const batch = infos.slice(at, at + AI_BATCH).map(info => ({
+      title: String(info.title ?? '').slice(0, 200),
+      author: String(info.author ?? '').slice(0, 120),
+      subjects: [info.subject, ...(info.subjects ?? [])].flat().filter(Boolean).join('; ').slice(0, 300),
+      contents: (info.toc ?? []).slice(0, 25).join('; ').slice(0, 900),
+      opening: String(info.text ?? '').replace(/\s+/g, ' ').slice(0, 700),
+    }))
+    let answer
+    try {
+      answer = await invoke('ai_sort_books', { books: batch, options })
+    } catch (error) {
+      console.warn('AI sorting is unavailable; using the offline classifier.', error)
+      return out
+    }
+    answer.forEach((pick, k) => {
+      const category = known.get(String(pick?.category ?? '').toLowerCase())
+      if (!category) return // not a category Lectio knows: the offline classifier decides
+      const wanted = String(pick.subcategory ?? '').replace(/\s+/g, ' ').trim()
+      const sub = category.subs.find(s => s.toLowerCase() === wanted.toLowerCase())
+        ?? (wanted && wanted.length <= 60 && !/[\\/:*?"<>|]/.test(wanted) ? wanted : null)
+      out.set(at + k, { category: category.name, subcategory: sub })
+    })
+  }
+  return out
+}
+
+// Add books from anywhere on the computer: they're copied into the library, then sorted.
+const BOOK_EXTENSIONS = ['pdf', 'epub', 'mobi', 'azw', 'azw3', 'fb2', 'fbz', 'cbz', 'txt']
+
+export const addBooks = async paths => {
+  if (!paths) {
+    const picked = await openDialog({ multiple: true, title: 'Add books', filters: [{ name: 'Books', extensions: BOOK_EXTENSIONS }] }).catch(() => null)
+    if (!picked) return
+    paths = Array.isArray(picked) ? picked : [picked]
+  }
+  const books = paths.filter(p => BOOK_EXTENSIONS.includes(p.split('.').pop().toLowerCase()))
+  if (!books.length) return toast(`Lectio can add ${FORMATS} files.`)
+  toast(`Adding ${plural(books.length, 'book')}…`, { stay: true })
+  try {
+    const result = await invoke('import_books', { paths: books })
+    if (result.skipped) toast(`${plural(result.skipped, 'book')} ${result.skipped === 1 ? 'was' : 'were'} already in your library.`)
+    else if (!result.added.length) toast('No books were added.')
+  } catch (error) {
+    toast(`Couldn't add the books: ${String(error?.message ?? error)}`)
+  }
   await refresh({ force: true })
 }
 
-const placeNewBook = async book => {
-  const series = parseSeries(book.title)
-  const sibling = series && library.books.find(b =>
-    b !== book && b.category && b.category !== UNCATEGORISED &&
-    parseSeries(b.title)?.name.toLowerCase() === series.name.toLowerCase())
-
-  let target
-  let meta
-  if (sibling) {
-    target = { category: sibling.category, subcategory: sibling.subcategory }
-    meta = { source: 'series', confidence: 1 }
-  } else {
-    const { extractInfo } = await import('./extract.js')
-    const info = await extractInfo(book).catch(() => ({ title: book.title }))
-    const result = classify(info)
-    target = result
-    meta = {
-      source: result.confident ? 'auto' : 'review',
-      confidence: result.confidence,
-      tags: result.tags,
-      suggestions: result.suggestions,
-      author: info.author,
-    }
-  }
-
-  const newPath = await invoke('move_book', { path: book.path, category: target.category, subcategory: target.subcategory ?? null })
-  renamePath(book.path, newPath)
-  saveMeta(newPath, meta)
-  return target
+// Books dragged onto the window from File Explorer are added the same way.
+const watchDrops = () => {
+  getCurrentWebview().onDragDropEvent(({ payload }) => {
+    const inLibrary = !document.getElementById('library').hidden
+    document.documentElement.classList.toggle('is-dropping', inLibrary && (payload.type === 'enter' || payload.type === 'over'))
+    if (payload.type === 'drop' && inLibrary && payload.paths?.length) addBooks(payload.paths)
+  }).catch(() => {})
 }
 
 let toastTimer
-const toast = message => {
+const toast = (message, { stay = false } = {}) => {
   const box = $('toast')
   box.textContent = message
   box.hidden = false
   clearTimeout(toastTimer)
-  toastTimer = setTimeout(() => { box.hidden = true }, 4200)
+  if (!stay) toastTimer = setTimeout(() => { box.hidden = true }, 5200)
 }
 
 // Category & tags dialog: searchable full taxonomy plus your own folders; typing a new name creates it.

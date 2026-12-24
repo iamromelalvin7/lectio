@@ -833,6 +833,27 @@ svg {
   overflow-wrap: anywhere;
 }
 
+/* Adding books: the button in the shelf header, the empty library, and a file dragged in. */
+.add-books { display: inline-flex; align-items: center; gap: 6px; align-self: center; padding: 7px 14px 7px 11px; }
+.add-books svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+.empty .btn.primary { margin-top: 20px; }
+.empty-where { margin: 16px 0 0; color: var(--ink-3); font-size: 13px; overflow-wrap: anywhere; }
+.empty-where .text-link { font-size: inherit; }
+:root.is-dropping .shelf { box-shadow: inset 0 0 0 2px var(--accent); }
+:root.is-dropping .shelf::after {
+  content: 'Drop to add to your library';
+  position: fixed;
+  left: 50%;
+  bottom: 28px;
+  transform: translateX(-50%);
+  padding: 11px 18px;
+  border-radius: 10px;
+  background: var(--accent-fill);
+  color: var(--on-accent);
+  font-size: 13.5px;
+  pointer-events: none;
+}
+
 /* Reader */
 
 .reader {
@@ -1665,6 +1686,41 @@ button.seg-label {
 .set-group > .btn,
 .set-actions .btn:not(.primary) { box-shadow: inset 0 0 0 1px var(--rule); }
 
+/* Settings: the Kokoro voices, one hairline row each. */
+.voice-list { display: flex; flex-direction: column; width: 100%; max-width: 520px; margin-top: 8px; }
+.voice-list .set-note { margin: 0 0 6px; }
+.voice-group { margin: 18px 0 4px; font: 600 12.5px/1.4 var(--sans); color: var(--ink-3); }
+.voice-row {
+  display: grid;
+  grid-template-columns: 32px minmax(0, 1fr) 72px 80px 104px;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  border-bottom: 1px solid var(--rule);
+}
+.voice-name { color: var(--ink); font-weight: 500; }
+.voice-meta, .voice-status { color: var(--ink-3); font-size: 13px; }
+.voice-status.set-error { color: var(--danger); }
+.voice-play {
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  color: var(--ink-2);
+  transition: background-color 150ms var(--ease), color 150ms var(--ease), transform 150ms var(--ease);
+}
+.voice-play svg { width: 14px; height: 14px; fill: currentColor; }
+.voice-play:active { transform: scale(0.94); }
+.voice-play:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.voice-action { justify-self: stretch; padding: 5px 12px; font-size: 13px; box-shadow: inset 0 0 0 1px var(--rule); }
+.voice-action:disabled { opacity: 0.5; }
+@media (hover: hover) {
+  .voice-play:hover { background: var(--hover); color: var(--ink); }
+}
+
+.set-path { overflow-wrap: anywhere; }
+.set-path-label { color: var(--ink-3); }
 .set-toggle { margin-left: 0; align-self: flex-start; padding: 2px 0; color: var(--ink); font-size: 14px; }
 .set-ai, .set-form { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; width: 100%; max-width: 420px; }
 .set-form .field { width: 100%; }

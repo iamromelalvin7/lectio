@@ -50,7 +50,9 @@ test.describe('Read aloud (Kokoro)', () => {
       // The first time, this includes the one-time model download.
       await expect.poll(async () => (await audio(page))?.playing, { timeout: 240_000 }).toBe(true)
       expect(['built-in', 'downloaded']).toContain(await invoke(page, 'kokoro_status'))
-      await expect(page.locator('#tts-voice optgroup[label="Kokoro (offline)"] option')).toHaveCount(13)
+      // The menu lists the voices that are installed.
+      const installed = await invoke(page, 'kokoro_voices')
+      await expect(page.locator('#tts-voice optgroup[label="Kokoro (offline)"] option')).toHaveCount(Math.max(1, installed.length))
       await expect.poll(() => showsMark(page, kind)).toBe(true)
       // The mark is painted: the page's style has a colour for it.
       expect(await page.evaluate(kind => {
@@ -86,7 +88,8 @@ test.describe('Read aloud (Kokoro)', () => {
       await expect.poll(() => showsMark(page, kind), { timeout: 20_000 }).toBe(true)
 
       // Another voice takes over at once.
-      await page.locator('#tts-voice').selectOption('kokoro:bm_george')
+      const other = installed.map(v => v.id).find(id => id !== 'af_heart' && id !== (installed[0] && installed[0].id)) ?? 'af_heart'
+      await page.locator('#tts-voice').selectOption(`kokoro:${other}`)
       await expect.poll(async () => (await audio(page)).playing, { timeout: 60_000 }).toBe(true)
 
       await page.locator('#tts-stop').click()

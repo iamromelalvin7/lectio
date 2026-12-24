@@ -59,7 +59,9 @@
     "longDescription": "A quiet reader for your own book folder.",
     "windows": {
       "nsis": {
-        "installMode": "currentUser"
+        "installMode": "currentUser",
+        "template": "installer/installer.nsi",
+        "installerHooks": "installer/hooks.nsh"
       }
     },
     "resources": {
@@ -73,8 +75,7 @@
       "../node_modules/wordnet-db/dict/data.adv": "wordnet/data.adv",
       "../node_modules/wordnet-db/LICENSE": "wordnet/LICENSE",
       "dll/DirectML.dll": "DirectML.dll",
-      "kokoro/model_quantized.onnx": "kokoro/model_quantized.onnx",
-      "kokoro/voices/*.bin": "kokoro/voices/"
+      "kokoro/model_quantized.onnx": "kokoro/model_quantized.onnx"
     },
     "createUpdaterArtifacts": true
   },
