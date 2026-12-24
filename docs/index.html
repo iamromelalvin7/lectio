@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Download Lectio for Windows</title>
+  <meta name="description" content="Lectio is a free, offline reader for the books on your computer: EPUB, PDF, MOBI and more, with natural read-aloud voices. Download the installer for Windows 10 and 11.">
+  <meta name="theme-color" content="#f5f1e8">
+  <link rel="icon" type="image/png" href="favicon.png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Download Lectio for Windows">
+  <meta property="og:description" content="A free, offline reader for the books on your computer, with natural read-aloud voices.">
+  <meta property="og:image" content="https://iamromelalvin7.github.io/lectio/share.png">
+  <meta property="og:url" content="https://iamromelalvin7.github.io/lectio/">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="preload" href="fonts/newsreader.woff2" as="font" type="font/woff2" crossorigin>
+  <style>
+    @font-face { font-family: 'Newsreader'; src: url('fonts/newsreader.woff2') format('woff2'); font-weight: 200 800; font-display: swap; }
+    @font-face { font-family: 'Plex'; src: url('fonts/plex-400.woff2') format('woff2'); font-weight: 400; font-display: swap; }
+    @font-face { font-family: 'Plex'; src: url('fonts/plex-500.woff2') format('woff2'); font-weight: 500; font-display: swap; }
+    @font-face { font-family: 'Plex'; src: url('fonts/plex-600.woff2') format('woff2'); font-weight: 600; font-display: swap; }
+
+    /* The Parchment theme of the app itself. */
+    :root {
+      --bg-surface: #f5f1e8;
+      --text-primary: #0b192c;
+      --text-secondary: #4b5a6e;
+      --text-muted: #6b788b;
+      --accent-primary: #132f53;
+      --accent-hover: #0d2440;
+      --brass: #c9a66b;
+      --rule: rgba(11, 25, 44, 0.12);
+      --serif: 'Newsreader', Georgia, 'Times New Roman', serif;
+      --sans: 'Plex', 'Segoe UI', system-ui, sans-serif;
+      --ease: cubic-bezier(0.22, 1, 0.36, 1);
+      --edge: clamp(24px, 6vw, 96px);
+    }
+    * { box-sizing: border-box; }
+    html, body { margin: 0; overscroll-behavior: none; }
+    body {
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      background: var(--bg-surface);
+      color: var(--text-primary);
+      font: 400 1rem/1.6 var(--sans);
+      -webkit-font-smoothing: antialiased;
+    }
+    a { color: inherit; }
+    .skip { position: absolute; left: var(--edge); top: -60px; padding: 10px 14px; border-radius: 8px; background: var(--accent-primary); color: var(--bg-surface); }
+    .skip:focus { top: 12px; }
+
+    .top, main, .foot { width: 100%; max-width: 1240px; margin: 0 auto; padding-left: var(--edge); padding-right: var(--edge); }
+    .top { display: flex; align-items: center; gap: 12px; padding-top: 28px; }
+    .top img { width: 36px; height: 36px; }
+    .top span { font: 600 1.45rem/1 var(--serif); letter-spacing: -0.01em; }
+
+    main { flex: 1; display: flex; flex-direction: column; justify-content: center; padding-top: clamp(40px, 7vh, 96px); padding-bottom: clamp(40px, 7vh, 96px); }
+    h1 {
+      max-width: 15ch;
+      margin: 0;
+      font: 500 clamp(2.75rem, 6.2vw, 5.25rem)/1.06 var(--serif);
+      font-variation-settings: 'opsz' 72;
+      letter-spacing: -0.02em;
+      text-wrap: balance;
+    }
+    .lede { max-width: 46ch; margin: 24px 0 0; color: var(--text-secondary); font-size: clamp(1.05rem, 1.4vw, 1.2rem); line-height: 1.6; }
+
+    .get { display: flex; flex-wrap: wrap; align-items: center; gap: 14px 22px; margin-top: 44px; }
+    .download {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      min-height: 56px;
+      padding: 0 28px 0 24px;
+      border-radius: 12px;
+      background: var(--accent-primary);
+      color: var(--bg-surface);
+      font: 500 1.06rem/1 var(--sans);
+      text-decoration: none;
+      box-shadow: 0 1px 0 rgba(255, 255, 255, 0.12) inset, 0 10px 24px -14px rgba(11, 25, 44, 0.6);
+      transition: background-color 180ms var(--ease), transform 180ms var(--ease);
+      -webkit-tap-highlight-color: transparent;
+      touch-action: manipulation;
+      user-select: none;
+    }
+    .download svg { width: 20px; height: 20px; fill: none; stroke: var(--brass); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+    .download:active { transform: scale(0.97); }
+    .download:focus-visible { outline: 3px solid var(--brass); outline-offset: 3px; }
+    @media (hover: hover) {
+      .download:hover { background: var(--accent-hover); transform: translateY(-1px); }
+      .download:hover:active { transform: scale(0.97); }
+    }
+    .facts { margin: 0; color: var(--text-muted); font-size: 0.95rem; line-height: 1.5; }
+    .facts strong { color: var(--text-secondary); font-weight: 500; }
+
+    .warning {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr);
+      gap: 4px 14px;
+      max-width: 620px;
+      margin-top: 48px;
+      padding-top: 22px;
+      border-top: 1px solid var(--rule);
+      color: var(--text-secondary);
+      font-size: 0.95rem;
+      line-height: 1.6;
+    }
+    .warning svg { grid-row: span 2; width: 20px; height: 20px; margin-top: 2px; fill: none; stroke: var(--brass); stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .warning h2 { margin: 0; color: var(--text-primary); font: 600 0.95rem/1.5 var(--sans); }
+    .warning p { margin: 0; }
+    .warning b { color: var(--text-primary); font-weight: 500; }
+
+    .foot { padding-bottom: calc(28px + env(safe-area-inset-bottom)); color: var(--text-muted); font-size: 0.88rem; }
+    .foot-row { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px 24px; padding-top: 22px; border-top: 1px solid var(--rule); }
+    .foot a { text-decoration-color: rgba(11, 25, 44, 0.25); text-underline-offset: 3px; transition: color 160ms var(--ease), text-decoration-color 160ms var(--ease); }
+    @media (hover: hover) { .foot a:hover { color: var(--text-primary); text-decoration-color: currentColor; } }
+    .foot a:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; border-radius: 2px; }
+
+    /* One entrance on load. */
+    [data-enter] > * { animation: rise 520ms var(--ease) both; }
+    [data-enter] > :nth-child(2) { animation-delay: 60ms; }
+    [data-enter] > :nth-child(3) { animation-delay: 120ms; }
+    [data-enter] > :nth-child(4) { animation-delay: 180ms; }
+    @keyframes rise { from { opacity: 0; transform: translateY(12px); } }
+    @media (prefers-reduced-motion: reduce) {
+      [data-enter] > * { animation: none; }
+      .download { transition: none; }
+    }
+
+    @media (max-width: 560px) {
+      .download { width: 100%; justify-content: center; }
+      .warning { margin-top: 44px; }
+    }
+  </style>
+</head>
+<body>
+  <a class="skip" href="#download">Skip to the download</a>
+  <header class="top">
+    <img src="lectio-icon.png" alt="" width="36" height="36">
+    <span>Lectio</span>
+  </header>
+
+  <main data-enter>
+    <h1>A calm reader for the books on your computer.</h1>
+    <p class="lede">Lectio opens EPUB, PDF, MOBI and other ebooks, sorts them into a library and reads them aloud in natural voices. Everything works offline, and it’s free.</p>
+
+    <div class="get">
+      <a id="download" class="download" href="https://github.com/iamromelalvin7/lectio/releases/latest/download/Lectio-Setup.exe" download>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10.5l5 5 5-5M5 19.5h14"/></svg>
+        Download for Windows
+      </a>
+      <p class="facts"><strong id="release">Version 1.1.0</strong><br>Windows 10 and 11, 64-bit. About 100 MB.</p>
+    </div>
+
+    <section class="warning" aria-labelledby="warning-title">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v5.5c0 4.6-3.4 8.4-8 9.5-4.6-1.1-8-4.9-8-9.5V6z"/><path d="M12 8.5v4.5M12 16.2v.3"/></svg>
+      <h2 id="warning-title">If Windows says “Windows protected your PC”</h2>
+      <p>Choose <b>More info</b>, then <b>Run anyway</b>. Windows shows this for new apps it hasn’t seen many times yet. Lectio’s code is public on GitHub, and the installer is built from it.</p>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <div class="foot-row">
+      <span>Lectio is only available for Windows.</span>
+      <a href="https://github.com/iamromelalvin7/lectio">Source code on GitHub</a>
+    </div>
+  </footer>
+
+  <script>
+    // Shows the version of the latest release. The link itself always points at the latest.
+    fetch('https://api.github.com/repos/iamromelalvin7/lectio/releases/latest')
+      .then(r => (r.ok ? r.json() : null))
+      .then(release => {
+        const version = release?.tag_name?.replace(/^v/, '')
+        if (version) document.getElementById('release').textContent = `Version ${version}`
+      })
+      .catch(() => {})
+  </script>
+</body>
+</html>

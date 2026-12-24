@@ -8,7 +8,7 @@ Lectio keeps your books in a **Book Library** folder, wherever you choose, and t
 
 ## Download
 
-Get the installer from the [latest release](https://github.com/iamromelalvin7/lectio/releases/latest): `Lectio_<version>_x64-setup.exe`. It installs for your user only, so it doesn't need admin rights. While installing, you choose which read-aloud voices to include, and can play a sample of each.
+**[Download Lectio for Windows](https://iamromelalvin7.github.io/lectio/)**, or get `Lectio-Setup.exe` from the [latest release](https://github.com/iamromelalvin7/lectio/releases/latest). It installs for your user only, so it doesn't need admin rights. While installing, you choose which read-aloud voices to include, and can play a sample of each.
 
 The installer isn't code-signed, so Windows SmartScreen may warn you the first time. Choose **More info**, then **Run anyway**.
 
@@ -130,7 +130,8 @@ npm run tauri build    # build the NSIS installer into src-tauri/target/release/
 ```sh
 TAURI_SIGNING_PRIVATE_KEY="$(cat ~/.tauri/lectio.key)" TAURI_SIGNING_PRIVATE_KEY_PASSWORD="" npm run tauri build
 node scripts/update-manifest.mjs "What's new"
-# upload the installer, its .sig and latest.json from src-tauri/target/release/bundle/nsis to a GitHub release tagged v<version>
+# upload the installer, its .sig and latest.json from src-tauri/target/release/bundle/nsis to a GitHub release tagged v<version>,
+# plus a copy of the installer named Lectio-Setup.exe: the download page (docs/, on GitHub Pages) links to that name on the latest release
 ```
 
 **End-to-end tests** drive the real app through WebView2's debugging port. They save your library state first and put it back afterwards, and read-aloud runs muted.
