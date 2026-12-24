@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Lectio",
-  "version": "0.2.0",
+  "version": "1.0.0",
   "identifier": "app.lectio.reader",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -54,7 +54,7 @@
       "icons/128x128@2x.png",
       "icons/icon.ico"
     ],
-    "shortDescription": "Lectio",
+    "shortDescription": "A calm reader for your own book folder",
     "longDescription": "A quiet reader for your own book folder.",
     "windows": {
       "nsis": {
