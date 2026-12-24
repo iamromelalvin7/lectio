@@ -40,6 +40,9 @@ test.describe('Managing the library', () => {
     expect(result.root).toBe(join(place, 'Book Library'))
     await page.evaluate(() => window.__lectioRefresh({ force: true }))
     await expect(page.locator('.empty-title')).toHaveText('Your library is empty')
+    // A fresh start: no categories until books are added, and no category folders made.
+    await expect(page.locator('#genre-nav .genre-link:not([data-all])')).toHaveCount(0)
+    expect(readdirSync(result.root)).toEqual([])
     await expect(page.locator('.empty-where')).toContainText(result.root)
 
     // A book from somewhere else on the computer.
