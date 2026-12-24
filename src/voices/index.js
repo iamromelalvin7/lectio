@@ -128,6 +128,7 @@ export const loadKokoro = (onProgress, voice = DEFAULT_KOKORO) => {
     }
     await Promise.all([invoke('kokoro_prepare', { voice, onProgress: progress }), send({ type: 'load' })])
     status = null
+    if (import.meta.env.DEV) window.__lectioVoiceLoaded = true
   })().catch(error => {
     loaded = null
     const message = String(error?.message ?? error)
@@ -148,13 +149,25 @@ const serial = task => {
   return run
 }
 
+// Stop and Read from here drop the sentences still waiting, and end the one being made.
+let generation = 0
+const cancelled = () => Object.assign(new Error('cancelled'), { cancelled: true })
+
 const kokoro = {
   id: 'kokoro',
-  synth: (text, voice) => serial(async () => {
+  cancel: () => {
+    generation++
+    invoke('kokoro_cancel').catch(() => {})
+  },
+  synth: (text, voice, mine = generation) => serial(async () => {
+    if (mine !== generation) throw cancelled()
     voice ||= DEFAULT_KOKORO
     await loadKokoro(null, voice)
     const { pieces } = await send({ type: 'ids', text, voice })
-    const wav = await invoke('kokoro_speak', { pieces, voice })
+    if (mine !== generation) throw cancelled()
+    const wav = await invoke('kokoro_speak', { pieces, voice }).catch(error => {
+      throw String(error) === 'cancelled' ? cancelled() : error
+    })
     return new Blob([wav], { type: 'audio/wav' })
   }),
 }

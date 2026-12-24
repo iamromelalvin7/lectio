@@ -301,6 +301,7 @@ export const openBook = async (next, jump = null) => {
     engine = created
     renderToc(engine.toc)
     renderHighlights(engine.highlights())
+    warmVoice()
     if (jump && engine.jumpToMatch) {
       rememberSpot()
       await engine.jumpToMatch(jump)
@@ -987,6 +988,17 @@ const prepareKokoro = () => {
       if ($('tts-status').textContent.startsWith('Downloading')) showTtsStatus('')
       return result
     })
+}
+
+// Loads the Kokoro voice in the background once a book is open, so pressing Listen doesn't
+// wait for it. Only when it's already on this computer: it never starts the download.
+const warmVoice = () => {
+  if (settings.ttsEngine === 'eleven' || kokoroReady()) return
+  const idle = window.requestIdleCallback ?? (fn => setTimeout(fn, 1500))
+  idle(async () => {
+    const status = await invoke('kokoro_status').catch(() => 'missing')
+    if (status !== 'missing') loadKokoro().catch(() => {})
+  }, { timeout: 3000 })
 }
 
 const toggleListen = async () => {

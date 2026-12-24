@@ -178,6 +178,15 @@ test.describe('Read aloud (Kokoro)', () => {
       await expect.poll(async () => (await audio(page))?.playing, { timeout: 60_000 }).toBe(true)
       await expect(page.locator('#tts-play')).toHaveAttribute('aria-label', 'Pause')
 
+      // Stop, then Listen again: the sentences that were queued up are dropped, so it starts
+      // again promptly (it used to wait for all of them to be made first).
+      await page.locator('#tts-stop').click()
+      await expect(page.locator('#tts-bar')).toBeHidden()
+      const again = Date.now()
+      await page.locator('#r-listen').click()
+      await expect.poll(async () => (await audio(page))?.playing, { timeout: 30_000 }).toBe(true)
+      expect(Date.now() - again).toBeLessThan(10_000)
+
       await page.locator('#tts-stop').click()
       await expect(page.locator('#tts-bar')).toBeHidden()
       expect(stop()).toEqual([])

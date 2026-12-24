@@ -7,11 +7,11 @@
 //! once the same way, so reading aloud works offline either way.
 
 use futures_util::StreamExt;
-use ort::session::{builder::GraphOptimizationLevel, Session};
+use ort::session::{builder::GraphOptimizationLevel, RunOptions, Session};
 use ort::value::Tensor;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tauri::ipc::{Channel, Response};
 use tauri::{AppHandle, Manager};
@@ -24,6 +24,8 @@ const STYLE: usize = 256;
 const MAX_IDS: usize = 510;
 
 static SESSION: Mutex<Option<Session>> = Mutex::new(None);
+// The sentence being made, so Stop (or reading from somewhere else) can end it at once.
+static RUNNING: Mutex<Option<Arc<RunOptions>>> = Mutex::new(None);
 static ENV: std::sync::OnceLock<Result<ort::environment::Environment, String>> = std::sync::OnceLock::new();
 static DOWNLOAD: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
@@ -258,7 +260,14 @@ fn speak(pieces: Vec<Vec<i64>>, voice: &Path, speed: f32) -> Result<Vec<f32>, St
             "style" => Tensor::from_array(([1usize, STYLE], style)).map_err(|e| e.to_string())?,
             "speed" => Tensor::from_array(([1usize], vec![speed])).map_err(|e| e.to_string())?,
         ];
-        let outputs = session.run(inputs).map_err(|e| format!("Kokoro couldn't read this: {e}"))?;
+        let options = Arc::new(RunOptions::new().map_err(|e| e.to_string())?);
+        *RUNNING.lock().map_err(|_| "The Kokoro voice stopped working. Restart Lectio.".to_string())? = Some(options.clone());
+        let run = session.run_with_options(inputs, &options);
+        let cancelled = RUNNING.lock().map(|mut r| r.take().is_none()).unwrap_or(false);
+        if cancelled {
+            return Err(CANCELLED.into());
+        }
+        let outputs = run.map_err(|e| format!("Kokoro couldn't read this: {e}"))?;
         let (_, wave) = outputs["waveform"].try_extract_tensor::<f32>().map_err(|e| e.to_string())?;
         samples.extend_from_slice(wave);
         // A short breath between the pieces of a long sentence.
@@ -286,6 +295,16 @@ fn wav(samples: &[f32]) -> Vec<u8> {
         out.extend_from_slice(&((s.clamp(-1.0, 1.0) * 32767.0) as i16).to_le_bytes());
     }
     out
+}
+
+const CANCELLED: &str = "cancelled";
+
+/// Ends the sentence being made, if any; its kokoro_speak call returns "cancelled".
+#[tauri::command]
+pub fn kokoro_cancel() {
+    if let Some(options) = RUNNING.lock().ok().and_then(|mut r| r.take()) {
+        let _ = options.terminate();
+    }
 }
 
 /// Phoneme ids (one list per piece of the sentence) in, a WAV file out.

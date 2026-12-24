@@ -32,9 +32,16 @@ test.describe('Ask this chapter (Groq)', () => {
     await expect(page.locator('#lookup-panel')).toBeHidden()
   })
 
-  test('reads a summary aloud with Listen, marking each sentence', async ({ page }) => {
+  test('reads a summary aloud with Listen, marking each sentence, and the book resumes after', async ({ page }) => {
     test.setTimeout(180_000)
     await openBook(page, books.epub ?? books.pdf)
+    const bookAudio = () => page.evaluate(() => {
+      const a = document.getElementById('tts-audio')
+      return Boolean(a && !a.paused && a.currentTime > 0)
+    })
+    // The book is being read aloud first.
+    await page.locator('#r-listen').click()
+    await expect.poll(bookAudio, { timeout: 120_000 }).toBe(true)
     await page.locator('#r-ask').click()
     await page.locator('[data-ask-summary]').click()
     const listen = page.locator('#lookup-foot .lk-listen')
@@ -58,5 +65,10 @@ test.describe('Ask this chapter (Groq)', () => {
     // Closing the panel stops it too.
     await page.locator('#r-ask').click()
     await expect(page.locator('#lookup-panel')).toBeHidden()
+    // The book paused while the answer was read, and carries on when resumed.
+    await expect(page.locator('#tts-play')).toHaveAttribute('aria-label', 'Resume')
+    await page.locator('#tts-play').click()
+    await expect.poll(bookAudio, { timeout: 60_000 }).toBe(true)
+    await page.locator('#tts-stop').click()
   })
 })

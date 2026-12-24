@@ -628,7 +628,8 @@ pub fn run() {
             kokoro::kokoro_download_voice,
             kokoro::kokoro_remove_voice,
             kokoro::kokoro_prepare,
-            kokoro::kokoro_speak
+            kokoro::kokoro_speak,
+            kokoro::kokoro_cancel
         ])
         .run(tauri::generate_context!())
         .expect("error while running Lectio");

@@ -86,6 +86,46 @@ export const sentencesFrom = (sentences, range) => sentences.filter(s => {
   }
 })
 
+// A sentence cut at its commas, semicolons, colons and dashes, into parts of at least
+// MIN_WORDS words, so the first part can be made (and heard) quickly. Short sentences stay whole.
+const MIN_WORDS = 4
+export const clauses = text => {
+  if (text.length < 60) return [text]
+  const words = part => part.split(/\s+/).filter(Boolean).length
+  const parts = []
+  for (const piece of text.split(/(?<=[,;:\u2013\u2014])\s+/)) {
+    if (parts.length && words(parts.at(-1)) < MIN_WORDS) parts[parts.length - 1] += ` ${piece}`
+    else parts.push(piece)
+  }
+  // A short last part joins the one before it.
+  if (parts.length > 1 && words(parts.at(-1)) < MIN_WORDS) parts.splice(-2, 2, `${parts.at(-2)} ${parts.at(-1)}`)
+  // A long first part with no commas: cut before a joining word (and, which, because…, or a
+  // preposition) near the eighth word, so the voice still starts quickly. Never mid-phrase.
+  const first = parts[0].split(' ')
+  if (first.length > FIRST_MAX) {
+    const near = set => {
+      let best = -1
+      for (let k = MIN_WORDS; k <= Math.min(first.length - MIN_WORDS, FIRST_MAX); k++) {
+        if (set.has(first[k].toLowerCase()) && (best < 0 || Math.abs(k - 8) < Math.abs(best - 8))) best = k
+      }
+      return best
+    }
+    // A conjunction first; failing that, a preposition, which also starts a phrase.
+    let best = near(JOINERS) > 0 ? near(JOINERS) : near(PREPOSITIONS)
+    // Text with no break at all (title pages, lists of names) is cut after the tenth word.
+    if (best < 0 && first.length > LIST_MAX) best = 10
+    if (best > 0) parts.splice(0, 1, first.slice(0, best).join(' '), first.slice(best).join(' '))
+  }
+  return parts
+}
+const FIRST_MAX = 12
+const LIST_MAX = 16
+const JOINERS = new Set(['and', 'but', 'or', 'nor', 'so', 'yet', 'because', 'although', 'though', 'while', 'when', 'whenever',
+  'where', 'which', 'who', 'whom', 'whose', 'that', 'if', 'unless', 'as', 'since', 'until', 'before', 'after', 'with',
+  'without', 'for', 'from', 'into', 'through', 'during', 'between', 'about', 'against', 'than'])
+const PREPOSITIONS = new Set(['of', 'in', 'on', 'at', 'by', 'to', 'over', 'under', 'across', 'within', 'along', 'around',
+  'behind', 'beyond', 'toward', 'towards', 'upon', 'onto', 'among', 'beside', 'near'])
+
 const player = (id = 'tts-audio') => {
   let audio = document.getElementById(id)
   if (!audio) {
@@ -139,6 +179,8 @@ export const createSpeaker = (source, options) => {
   let stale = false // the voice changed while paused: make the sentence again on resume
   let unwatch = null
   let followed = null // the sentence whose page was already turned mid-way
+  let quick = false // the next sentence is the first one you wait for: speak it in parts
+  let spoken = { before: 0, length: 1, total: 1 } // where the playing part is in its sentence
   const audio = player(options.audioId)
 
   const set = next => {
@@ -177,7 +219,8 @@ export const createSpeaker = (source, options) => {
   const onProgress = () => {
     const sentence = block?.sentences[i]
     if (!sentence || !source.follow || followed === sentence || !audio.duration) return
-    const turned = source.follow(sentence.range, block.index, audio.currentTime / audio.duration)
+    const share = (spoken.before + spoken.length * (audio.currentTime / audio.duration)) / spoken.total
+    const turned = source.follow(sentence.range, block.index, share)
     if (turned) followed = sentence
   }
   audio.ontimeupdate = () => state === 'playing' && onProgress()
@@ -188,6 +231,7 @@ export const createSpeaker = (source, options) => {
   }
 
   const forget = () => {
+    if (cache.size) options.engine.cancel?.()
     for (const key of [...cache.keys()]) drop(key)
     peeked = null
   }
@@ -232,7 +276,7 @@ export const createSpeaker = (source, options) => {
   })
 
   const speakNext = async mine => {
-    while (mine === run) {
+    reading: while (mine === run) {
       if (!block || i >= block.sentences.length) {
         unmark()
         block = await source.next(block)
@@ -251,27 +295,42 @@ export const createSpeaker = (source, options) => {
       // Turning the page can redraw it: keep the mark on the sentence.
       if (!live(sentence)) await ensureMarked()
       if (mine !== run) return
-      const made = audioFor(i)
-      // Say "getting the voice ready" only if it takes a moment.
-      const slow = setTimeout(() => mine === run && options.onWaiting?.(true), 250)
-      let url
-      try {
-        url = await made
-      } catch (error) {
+      // The first sentence you wait for is made in parts, so the voice starts after the first
+      // part; the rest are made while it plays. Later sentences are made whole, ahead of time.
+      const parts = quick && !cache.has(keyOf(sentence.text)) ? clauses(sentence.text) : [sentence.text]
+      quick = false
+      const made = parts.map(part => audioOf(part))
+      for (let k = 1; k <= AHEAD; k++) audioFor(i + k)
+      lookAhead()
+      let finished = true
+      let before = 0
+      for (const [p, part] of parts.entries()) {
+        // Say "getting the voice ready" only if it takes a moment.
+        const slow = setTimeout(() => mine === run && options.onWaiting?.(true), 250)
+        let url
+        try {
+          url = await made[p]
+        } catch (error) {
+          clearTimeout(slow)
+          if (mine !== run) return
+          // Ended by someone else (the AI panel's voice, say) while we still need it: make it again.
+          if (error?.cancelled) {
+            for (const part of parts) drop(keyOf(part))
+            continue reading
+          }
+          options.onWaiting?.(false)
+          options.onError?.(String(error?.message ?? error))
+          return stop()
+        }
         clearTimeout(slow)
         if (mine !== run) return
         options.onWaiting?.(false)
-        options.onError?.(String(error?.message ?? error))
-        return stop()
+        spoken = { before, length: part.length, total: sentence.text.length }
+        finished = await playUrl(url)
+        if (mine !== run || !finished) return
+        drop(keyOf(part))
+        before += part.length + 1
       }
-      clearTimeout(slow)
-      if (mine !== run) return
-      options.onWaiting?.(false)
-      for (let k = 1; k <= AHEAD; k++) audioFor(i + k)
-      lookAhead()
-      const finished = await playUrl(url)
-      if (mine !== run || !finished) return
-      drop(keyOf(sentence.text))
       // The list may have been read again while this played: move on from where it is now.
       const at = block?.sentences[i] === sentence ? i : block?.sentences.indexOf(sentence) ?? -1
       if (at >= 0) i = at
@@ -283,6 +342,7 @@ export const createSpeaker = (source, options) => {
     if (state === 'paused') {
       set('playing')
       if (stale || !ended) {
+        quick = stale
         stale = false
         speakNext(++run)
       } else {
@@ -300,6 +360,7 @@ export const createSpeaker = (source, options) => {
       if (block && index === block.index) ensureMarked()
     }) ?? null
     const mine = ++run
+    quick = true
     Promise.resolve(getBlock()).then(first => {
       if (mine !== run) return
       block = first
@@ -359,6 +420,7 @@ export const createSpeaker = (source, options) => {
       run++
       audio.pause()
       finish(false)
+      quick = true
       speakNext(run)
     } else if (state === 'paused') {
       stale = true
