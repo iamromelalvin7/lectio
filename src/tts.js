@@ -61,24 +61,49 @@ export const sentencesIn = (root, { from = null, spaced = false } = {}) => {
   return out
 }
 
-// When Windows hasn't listed its voices yet, wait for them (briefly).
-export const loadVoices = () => new Promise(resolve => {
-  const now = speechSynthesis.getVoices()
-  if (now.length) return resolve(now)
-  const done = () => resolve(speechSynthesis.getVoices())
-  speechSynthesis.addEventListener('voiceschanged', done, { once: true })
-  setTimeout(done, 1500)
-})
+// The sentences of plain text, cut the same way as sentencesIn, so audio made ahead from a
+// page's text is found again when that page is read.
+export const sentenceTexts = (text, lang = 'en') => {
+  const out = []
+  for (const { segment } of new Intl.Segmenter(lang, { granularity: 'sentence' }).segment(text)) {
+    const words = segment.replace(/\s+/g, ' ').trim()
+    if (/[\p{L}\p{N}]/u.test(words)) out.push(words)
+  }
+  return out
+}
+
+const keyOf = text => text.replace(/\s+/g, '').toLowerCase()
+const AHEAD = 4
 
 const MARK = 'lectio-tts'
 
-// source: { start(), next(current), reveal(range, index) } from the open book.
-// options: { voice, rate, volume, onState(state) } where state is 'playing' | 'paused' | 'stopped'.
+// One <audio> element plays every sentence; it sits in the page so tests can see it.
+const player = () => {
+  let audio = document.getElementById('tts-audio')
+  if (!audio) {
+    audio = document.createElement('audio')
+    audio.id = 'tts-audio'
+    audio.hidden = true
+    audio.preservesPitch = true
+    document.body.append(audio)
+  }
+  return audio
+}
+
+// source: { start(), next(current), reveal(range, index), peek?(current) -> texts } from the book.
+// options: { engine: { synth(text, voice) -> Promise<Blob> }, voice, rate, volume,
+//            onState(state), onWaiting(bool), onError(message) }
+// state is 'playing' | 'paused' | 'stopped'.
 export const createSpeaker = (source, options) => {
   let block = null
   let i = 0
   let state = 'stopped'
   let run = 0
+  let cache = new Map() // sentence text -> Promise<object URL>
+  let peeked = null // the block whose following block was looked at already
+  let ended = null // resolves the sentence that is playing
+  let stale = false // the voice changed while paused: make the sentence again on resume
+  const audio = player()
 
   const set = next => {
     state = next
@@ -91,6 +116,55 @@ export const createSpeaker = (source, options) => {
     const registry = block.win?.CSS?.highlights
     if (registry && block.win.Highlight) registry.set(MARK, new block.win.Highlight(range))
   }
+
+  const drop = key => {
+    cache.get(key)?.then(url => URL.revokeObjectURL(url), () => {})
+    cache.delete(key)
+  }
+
+  const forget = () => {
+    for (const key of [...cache.keys()]) drop(key)
+    peeked = null
+  }
+
+  // Audio for a sentence, made once (in order, ahead of time) and dropped after it's played.
+  const audioOf = text => {
+    const key = keyOf(text)
+    if (!cache.has(key)) {
+      const made = options.engine.synth(text, options.voice).then(blob => URL.createObjectURL(blob))
+      made.catch(() => {})
+      cache.set(key, made)
+    }
+    return cache.get(key)
+  }
+
+  const audioFor = j => (block && j < block.sentences.length ? audioOf(block.sentences[j].text) : null)
+
+  // Near the end of a page, start on the next page's first sentences so there's no pause.
+  const lookAhead = async () => {
+    const current = block
+    if (!current || peeked === current || !source.peek || block.sentences.length - i > AHEAD) return
+    peeked = current
+    const texts = await source.peek(current).catch(() => [])
+    if (block === current) for (const text of texts.slice(0, 2)) audioOf(text)
+  }
+
+  const finish = result => {
+    const done = ended
+    ended = null
+    done?.(result)
+  }
+
+  const playUrl = url => new Promise(resolve => {
+    ended = resolve
+    audio.onended = () => finish(true)
+    audio.onerror = () => finish(true)
+    audio.src = url
+    audio.playbackRate = options.rate ?? 1
+    audio.volume = options.volume ?? 1
+    // Paused while the audio was being made: it waits until Resume.
+    if (state === 'playing') audio.play().catch(() => {})
+  })
 
   const speakNext = async mine => {
     while (mine === run) {
@@ -106,30 +180,40 @@ export const createSpeaker = (source, options) => {
       mark(sentence.range)
       await source.reveal?.(sentence.range, block.index)
       if (mine !== run) return
-      const said = await say(sentence.text)
+      const made = audioFor(i)
+      // Say "getting the voice ready" only if it takes a moment.
+      const slow = setTimeout(() => mine === run && options.onWaiting?.(true), 250)
+      let url
+      try {
+        url = await made
+      } catch (error) {
+        clearTimeout(slow)
+        if (mine !== run) return
+        options.onWaiting?.(false)
+        options.onError?.(String(error?.message ?? error))
+        return stop()
+      }
+      clearTimeout(slow)
       if (mine !== run) return
-      if (said) i++
-      else return stop()
+      options.onWaiting?.(false)
+      for (let k = 1; k <= AHEAD; k++) audioFor(i + k)
+      lookAhead()
+      const finished = await playUrl(url)
+      if (mine !== run || !finished) return
+      drop(keyOf(sentence.text))
+      i++
     }
   }
 
-  const say = text => new Promise(resolve => {
-    const u = new SpeechSynthesisUtterance(text)
-    const voice = speechSynthesis.getVoices().find(v => v.voiceURI === options.voice)
-    if (voice) u.voice = voice
-    u.rate = options.rate ?? 1
-    u.volume = options.volume ?? 1
-    u.onend = () => resolve(true)
-    u.onerror = e => resolve(e.error === 'interrupted' || e.error === 'canceled' ? false : true)
-    speechSynthesis.speak(u)
-  })
-
-  // Windows voices in WebView2 don't support speechSynthesis.pause(), so pausing stops the
-  // sentence and Resume reads it again from its start.
   const play = () => {
     if (state === 'paused') {
       set('playing')
-      speakNext(++run)
+      if (stale || !ended) {
+        stale = false
+        speakNext(++run)
+      } else {
+        audio.play().catch(() => {})
+      }
       return
     }
     if (state === 'playing') return
@@ -144,29 +228,40 @@ export const createSpeaker = (source, options) => {
     })
   }
 
+  // Real pause: the sentence carries on from the same word on Resume.
   const pause = () => {
     if (state !== 'playing') return
-    run++
-    speechSynthesis.cancel()
+    audio.pause()
     set('paused')
   }
 
   const stop = () => {
     run++
-    speechSynthesis.cancel()
+    audio.pause()
+    finish(false)
+    audio.removeAttribute('src')
     unmark()
+    forget()
     block = null
+    options.onWaiting?.(false)
     if (state !== 'stopped') set('stopped')
   }
 
-  // A new voice or speed applies from the next sentence on.
+  // Speed and volume change at once; a new voice (or engine) starts the sentence again.
   const update = patch => {
+    const revoice = ('voice' in patch && patch.voice !== options.voice) || ('engine' in patch && patch.engine !== options.engine)
     Object.assign(options, patch)
+    audio.playbackRate = options.rate ?? 1
+    audio.volume = options.volume ?? 1
+    if (!revoice) return
+    forget()
     if (state === 'playing') {
-      const mine = ++run
-      speechSynthesis.cancel()
-      // cancel() resolves the current sentence as interrupted; carry on from it.
-      setTimeout(() => speakNext(mine), 0)
+      run++
+      audio.pause()
+      finish(false)
+      speakNext(run)
+    } else if (state === 'paused') {
+      stale = true
     }
   }
 

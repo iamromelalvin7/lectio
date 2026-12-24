@@ -1,4 +1,6 @@
 mod ai;
+mod kokoro;
+mod voice;
 mod dictionary;
 
 use serde::Serialize;
@@ -406,7 +408,15 @@ pub fn run() {
             ai::ai_set_key,
             ai::ai_clear_key,
             ai::explain,
-            ai::ask_book
+            ai::ask_book,
+            voice::eleven_key_status,
+            voice::eleven_set_key,
+            voice::eleven_clear_key,
+            voice::eleven_voices,
+            voice::eleven_speak,
+            kokoro::kokoro_status,
+            kokoro::kokoro_prepare,
+            kokoro::kokoro_speak
         ])
         .run(tauri::generate_context!())
         .expect("error while running Lectio");

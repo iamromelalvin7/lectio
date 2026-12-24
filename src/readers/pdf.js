@@ -1,7 +1,7 @@
 import 'pdfjs-dist/web/pdf_viewer.css'
 import { pdfjs, pdfOptions } from '../pdfjs.js'
 import { HIGHLIGHT_COLORS, mergeRects, newId } from '../highlights.js'
-import { sentencesIn } from '../tts.js'
+import { sentenceTexts, sentencesIn } from '../tts.js'
 
 const MIN_SCALE = 0.25
 const MAX_SCALE = 5
@@ -375,6 +375,8 @@ export const createPdfEngine = async (stage, { url, saved, settings, onProgress,
         const n = (current?.index ?? shownPage() - 1) + 1
         return n > total ? null : speechBlock(n)
       },
+      // The next page's opening sentences, read from its text without turning to it.
+      peek: async current => (current.index < total ? sentenceTexts(await pageText(current.index + 1)).slice(0, 2) : []),
       reveal: async range => {
         const r = range.getBoundingClientRect()
         const box = container.getBoundingClientRect()

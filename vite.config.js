@@ -20,6 +20,7 @@ const copyPdfjsAssets = () => ({
 
 export default defineConfig({
   plugins: [copyPdfjsAssets()],
+  worker: { format: 'es' },
   clearScreen: false,
   server: { port: 5173, strictPort: true },
   // foliate-js loads its format parsers with relative dynamic imports.

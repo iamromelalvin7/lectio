@@ -39,7 +39,7 @@ The installer isn't code-signed, so Windows SmartScreen may warn you the first t
 - **Reading settings** for ebooks: typeface (the book's own, serif or sans), line spacing and margins.
 - **Footnotes** open in a small pop-up instead of jumping away from the page.
 - **Page thumbnails** for PDFs, in the contents panel.
-- **Read aloud** with the voices built into Windows, marking each sentence as it's read. Choose the voice and speed.
+- **Read aloud** with natural [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) voices, made offline on your computer, or ElevenLabs voices with your own key. Each sentence is marked as it's read; choose the voice and speed, and pause mid-sentence.
 - Immersive fullscreen (F11). The bars hide until you need them.
 
 **Highlights**
@@ -62,6 +62,17 @@ The installer isn't code-signed, so Windows SmartScreen may warn you the first t
 - Six themes: Parchment, Chalk and Sepia (light); Midnight, Graphite and Black (dark).
 - The light/dark toggle switches between the light and dark theme you picked.
 - The custom title bar follows the theme.
+
+## Read aloud voices
+
+**Kokoro** (the default) is free and works offline. The first time you listen, Lectio downloads the voice model once (about 90 MB, from Hugging Face) into its app data. After that nothing leaves your computer. On a typical laptop it makes speech about twice as fast as it's read.
+
+**ElevenLabs** (optional) has the most lifelike voices, but needs internet and uses your ElevenLabs credits. A free account gets about 10,000 characters a month, roughly a chapter.
+
+1. Create a key at [elevenlabs.io](https://elevenlabs.io/app/settings/api-keys) (Text to Speech access is enough).
+2. In Lectio, open **Settings → Read aloud**, add the key, and choose **ElevenLabs**.
+
+You can switch between Kokoro and ElevenLabs voices at any time from the voice menu in the read-aloud bar. The key is stored in Windows Credential Manager.
 
 ## AI features (optional)
 
@@ -111,6 +122,7 @@ npm run test:e2e                  # LECTIO_E2E_AI=1 also runs the Groq tests (us
 - Vanilla JavaScript on [Vite](https://vite.dev).
 - [foliate-js](https://github.com/johnfactotum/foliate-js) for ebooks.
 - [pdf.js](https://mozilla.github.io/pdf.js/) for PDFs.
+- [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (Apache-2.0) with [kokoro-js](https://github.com/hexgrad/kokoro) and [ONNX Runtime](https://onnxruntime.ai) for read aloud.
 - The [Newsreader](https://fonts.google.com/specimen/Newsreader) typeface.
 
 ## Credits

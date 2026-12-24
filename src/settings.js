@@ -1,11 +1,10 @@
 import { invoke } from '@tauri-apps/api/core'
 import { openPath, openUrl } from '@tauri-apps/plugin-opener'
 import { THEMES, currentTheme, setTheme } from './appearance.js'
-import { settings } from './store.js'
+import { saveSettings, settings } from './store.js'
+import { elevenVoices, kokoroDownloaded, loadKokoro } from './voices/index.js'
 
-// The Settings page in the library: theme, the library folder, and the key for AI explanations.
-
-const KEY_URL = 'https://console.groq.com/keys'
+// The Settings page in the library: theme, the library folder, read-aloud voices and API keys.
 
 const el = (tag, className, text) => {
   const node = document.createElement(tag)
@@ -74,19 +73,19 @@ const libraryGroup = root => {
   return section
 }
 
-const aiGroup = () => {
-  const section = group('AI explanations', 'Explain sends the text you select, and the passage around it, to Groq’s AI. It needs a free Groq API key.')
+// Add / replace / remove an API key kept in Windows Credential Manager.
+const keyPanel = ({ commands, service, url, urlText, placeholder, saved, onChange }) => {
   const slot = el('div', 'set-ai')
-  section.append(slot)
 
   const showStatus = async message => {
     let hasKey = false
     try {
-      hasKey = await invoke('ai_key_status')
+      hasKey = await invoke(commands.status)
     } catch (error) {
       slot.replaceChildren(el('p', 'set-error', String(error)))
       return
     }
+    onChange?.(hasKey)
     const nodes = []
     if (message) nodes.push(el('p', 'set-ok', message))
     if (hasKey) {
@@ -96,7 +95,7 @@ const aiGroup = () => {
         btn('Replace key', () => showForm(true), 'btn primary'),
         btn('Remove key', async () => {
           try {
-            await invoke('ai_clear_key')
+            await invoke(commands.clear)
             showStatus('Key removed.')
           } catch (error) {
             slot.replaceChildren(el('p', 'set-error', String(error)))
@@ -115,12 +114,12 @@ const aiGroup = () => {
     const form = el('form', 'set-form')
     const steps = el('ol', 'set-steps')
     const step1 = el('li')
-    step1.append('Create a key at ', btn('console.groq.com', () => openUrl(KEY_URL).catch(console.error), 'text-link'))
+    step1.append('Create a key at ', btn(urlText, () => openUrl(url).catch(console.error), 'text-link'))
     steps.append(step1, el('li', null, replacing ? 'Paste the new key and save. It replaces the old one.' : 'Paste it here and save.'))
     const field = el('label', 'field')
-    field.append(el('span', null, 'Groq API key'))
+    field.append(el('span', null, `${service} API key`))
     const input = el('input')
-    Object.assign(input, { type: 'password', placeholder: 'gsk_…', autocomplete: 'off', spellcheck: false })
+    Object.assign(input, { type: 'password', placeholder, autocomplete: 'off', spellcheck: false })
     field.append(input)
     const error = el('p', 'set-error')
     error.setAttribute('role', 'alert')
@@ -135,8 +134,8 @@ const aiGroup = () => {
       save.disabled = true
       save.textContent = 'Checking…'
       try {
-        await invoke('ai_set_key', { key: input.value })
-        showStatus('Key saved. Explain is ready.')
+        await invoke(commands.set, { key: input.value })
+        showStatus(saved)
       } catch (err) {
         error.textContent = String(err)
         save.disabled = false
@@ -149,12 +148,105 @@ const aiGroup = () => {
 
   slot.append(el('p', 'set-state', 'Checking…'))
   showStatus()
+  return slot
+}
+
+const aiGroup = () => {
+  const section = group('AI explanations', 'Explain, Summarise this chapter and Ask send the text you chose to Groq’s AI. They need a free Groq API key.')
+  section.append(keyPanel({
+    commands: { status: 'ai_key_status', set: 'ai_set_key', clear: 'ai_clear_key' },
+    service: 'Groq',
+    url: 'https://console.groq.com/keys',
+    urlText: 'console.groq.com',
+    placeholder: 'gsk_…',
+    saved: 'Key saved. Explain is ready.',
+  }))
+  return section
+}
+
+const voiceGroup = () => {
+  const section = group('Read aloud', 'Choose the voice that reads your books. You can also switch in the voice menu while listening.')
+
+  const picker = el('div', 'set-segs')
+  picker.setAttribute('role', 'radiogroup')
+  picker.setAttribute('aria-label', 'Voice engine')
+  const choices = [
+    ['kokoro', 'Kokoro', 'Offline and free. Natural voices made on this computer.'],
+    ['eleven', 'ElevenLabs', 'The most lifelike voices. Needs internet and your ElevenLabs key; uses your credits.'],
+  ]
+  const cards = new Map()
+  for (const [id, name, note] of choices) {
+    const card = el('button', 'set-seg')
+    card.type = 'button'
+    card.setAttribute('role', 'radio')
+    card.dataset.engine = id
+    card.append(el('span', 'set-seg-name', name), el('span', 'set-seg-note', note))
+    card.addEventListener('click', () => {
+      if (card.disabled) return
+      saveSettings({ ttsEngine: id })
+      mark()
+    })
+    cards.set(id, card)
+    picker.append(card)
+  }
+  let hasEleven = false
+  const mark = () => {
+    const current = settings.ttsEngine === 'eleven' && hasEleven ? 'eleven' : 'kokoro'
+    for (const [id, card] of cards) card.setAttribute('aria-checked', String(id === current))
+    cards.get('eleven').disabled = !hasEleven
+    cards.get('eleven').title = hasEleven ? '' : 'Add an ElevenLabs key below first'
+  }
+  mark()
+  section.append(picker)
+
+  section.append(el('h3', 'set-sub', 'Kokoro'))
+  const kokoroSlot = el('div', 'set-ai')
+  const showKokoro = async () => {
+    if (await kokoroDownloaded()) {
+      kokoroSlot.replaceChildren(el('p', 'set-state', 'The voice is downloaded. Read aloud works offline.'))
+      return
+    }
+    const download = btn('Download now', async () => {
+      download.disabled = true
+      const state = kokoroSlot.querySelector('.set-state')
+      try {
+        await loadKokoro(f => { state.textContent = `Downloading… ${Math.round(f * 100)}%` })
+        showKokoro()
+      } catch (error) {
+        kokoroSlot.replaceChildren(el('p', 'set-error', String(error.message ?? error)), download)
+        download.disabled = false
+      }
+    }, 'btn')
+    kokoroSlot.replaceChildren(
+      el('p', 'set-state', 'Not downloaded yet. It downloads by itself the first time you listen (about 90 MB, once), or now:'),
+      download,
+    )
+  }
+  showKokoro()
+  section.append(kokoroSlot)
+
+  section.append(el('h3', 'set-sub', 'ElevenLabs'))
+  section.append(el('p', 'set-note', 'Free accounts get about 10,000 characters a month, roughly a chapter. Lectio uses the Flash model, which costs half as much as the others.'))
+  section.append(keyPanel({
+    commands: { status: 'eleven_key_status', set: 'eleven_set_key', clear: 'eleven_clear_key' },
+    service: 'ElevenLabs',
+    url: 'https://elevenlabs.io/app/settings/api-keys',
+    urlText: 'elevenlabs.io',
+    placeholder: 'sk_…',
+    saved: 'Key saved. ElevenLabs voices are in the voice menu.',
+    onChange: has => {
+      hasEleven = has
+      if (has) elevenVoices({ fresh: true }).catch(() => {})
+      else if (settings.ttsEngine === 'eleven') saveSettings({ ttsEngine: 'kokoro' })
+      mark()
+    },
+  }))
   return section
 }
 
 export const renderSettings = (body, { root }) => {
   const page = el('div', 'settings')
-  page.append(themeGroup(), libraryGroup(root), aiGroup())
+  page.append(themeGroup(), libraryGroup(root), voiceGroup(), aiGroup())
   body.append(page)
 }
 

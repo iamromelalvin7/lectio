@@ -3,6 +3,7 @@ dist/
 public/pdfjs/
 src-tauri/target/
 src-tauri/gen/
+src-tauri/dll/
 .playwright-artifacts/
 .playwright-cli/
 *.log

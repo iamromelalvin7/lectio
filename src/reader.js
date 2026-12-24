@@ -8,7 +8,8 @@ import { flush, getHighlights, getProgress, getSpeed, logReading, saveHighlights
 import { HIGHLIGHT_COLORS } from './highlights.js'
 import { highlightsMarkdown, safeFileName } from './export.js'
 import { FONTS, MARGINS, SPACINGS } from './typography.js'
-import { createSpeaker, loadVoices } from './tts.js'
+import { createSpeaker } from './tts.js'
+import { DEFAULT_KOKORO, KOKORO_VOICES, elevenVoices, engines, kokoroReady, loadKokoro } from './voices/index.js'
 
 const $ = id => document.getElementById(id)
 const FONT_MIN = 10
@@ -885,18 +886,28 @@ const closeTypeMenu = () => {
 }
 
 // ---- Read aloud ----
+// Kokoro (offline, the default) or ElevenLabs (with a key in Settings). The voice menu lists
+// both, so switching is one click; Settings has the same switch.
+
+let ttsError = ''
 
 const initListen = () => {
   $('r-listen').addEventListener('click', toggleListen)
   $('tts-play').addEventListener('click', () => {
-    if (!speaker) return
+    if (!speaker || speaker.state === 'stopped') return toggleListen()
     if (speaker.state === 'playing') speaker.pause()
     else speaker.play()
   })
-  $('tts-stop').addEventListener('click', () => speaker?.stop())
+  $('tts-stop').addEventListener('click', () => {
+    ttsError = ''
+    if (speaker && speaker.state !== 'stopped') speaker.stop()
+    else syncListen('stopped')
+  })
   $('tts-voice').addEventListener('change', e => {
-    saveSettings({ ttsVoice: e.target.value })
-    speaker?.update({ voice: e.target.value })
+    const [engine, voice] = e.target.value.split(':')
+    saveSettings(engine === 'eleven' ? { ttsEngine: 'eleven', ttsElevenVoice: voice } : { ttsEngine: 'kokoro', ttsKokoroVoice: voice })
+    if (engine === 'kokoro') prepareKokoro()
+    speaker?.update({ engine: engines[engine], voice })
   })
   $('tts-rate').addEventListener('change', e => {
     const rate = Number(e.target.value)
@@ -905,48 +916,104 @@ const initListen = () => {
   })
 }
 
-const fillVoices = list => {
+const option = (value, text) => {
+  const o = document.createElement('option')
+  o.value = value
+  o.textContent = text
+  return o
+}
+
+// The voice in use, as [engine, voice id].
+const chosenVoice = (elevenList, hasEleven) => {
+  if (settings.ttsEngine === 'eleven' && hasEleven && elevenList?.length) {
+    const v = elevenList.find(v => v.id === settings.ttsElevenVoice) ?? elevenList[0]
+    return ['eleven', v.id]
+  }
+  const k = KOKORO_VOICES.find(v => v.id === settings.ttsKokoroVoice)?.id ?? DEFAULT_KOKORO
+  return ['kokoro', k]
+}
+
+const fillVoices = async () => {
   const select = $('tts-voice')
-  // English voices first, then the rest; Windows lists "Microsoft David", "Microsoft Zira" and so on.
-  const sorted = [...list].sort((a, b) => Number(!a.lang.startsWith('en')) - Number(!b.lang.startsWith('en')) || a.name.localeCompare(b.name))
-  select.replaceChildren(...sorted.map(v => {
-    const o = document.createElement('option')
-    o.value = v.voiceURI
-    o.textContent = v.name.replace(/^Microsoft /, '').replace(/ - .*$/, '')
-    return o
-  }))
-  const chosen = sorted.find(v => v.voiceURI === settings.ttsVoice) ?? sorted.find(v => v.default) ?? sorted[0]
-  if (chosen) select.value = chosen.voiceURI
+  const local = document.createElement('optgroup')
+  local.label = 'Kokoro (offline)'
+  local.append(...KOKORO_VOICES.map(v => option(`kokoro:${v.id}`, `${v.name} · ${v.note}`)))
+  const groups = [local]
+  let elevenList = null
+  const hasEleven = await invoke('eleven_key_status').catch(() => false)
+  if (hasEleven) {
+    elevenList = await elevenVoices().catch(error => {
+      ttsError = String(error)
+      return null
+    })
+    if (elevenList?.length) {
+      const cloud = document.createElement('optgroup')
+      cloud.label = 'ElevenLabs'
+      cloud.append(...elevenList.map(v => option(`eleven:${v.id}`, v.note ? `${v.name} · ${v.note}` : v.name)))
+      groups.push(cloud)
+    }
+  }
+  select.replaceChildren(...groups)
+  const [engine, voice] = chosenVoice(elevenList, hasEleven)
+  select.value = `${engine}:${voice}`
   $('tts-rate').value = String(settings.ttsRate ?? 1)
-  return chosen?.voiceURI
+  return [engine, voice]
+}
+
+const showTtsStatus = text => {
+  const status = $('tts-status')
+  status.hidden = !text
+  status.textContent = text
+}
+
+// The first Kokoro use downloads the model (about 90 MB) and shows how far along it is.
+const prepareKokoro = () => {
+  if (kokoroReady()) return kokoroReady()
+  showTtsStatus('Downloading the Kokoro voice (once)…')
+  return loadKokoro(f => showTtsStatus(`Downloading the Kokoro voice (once)… ${Math.round(f * 100)}%`))
+    .then(result => {
+      if ($('tts-status').textContent.startsWith('Downloading')) showTtsStatus('')
+      return result
+    })
 }
 
 const toggleListen = async () => {
   if (speaker && speaker.state !== 'stopped') return speaker.stop()
   if (!engine?.speech) return
-  const list = await loadVoices()
-  if (!list.length) {
-    $('r-listen').title = 'No voices are installed in Windows (Settings › Time & language › Speech)'
-    return
-  }
-  const voice = fillVoices(list)
+  ttsError = ''
+  $('tts-bar').hidden = false
+  $('r-listen').setAttribute('aria-pressed', 'true')
+  const [engineId, voice] = await fillVoices()
+  if (engineId === 'kokoro') prepareKokoro().catch(() => {})
   speaker = createSpeaker(engine.speech, {
+    engine: engines[engineId],
     voice,
     rate: settings.ttsRate ?? 1,
     volume: settings.ttsVolume ?? 1,
     onState: syncListen,
+    onWaiting: waiting => {
+      if (waiting && !$('tts-status').textContent.startsWith('Downloading')) showTtsStatus('Getting the voice ready…')
+      if (!waiting && $('tts-status').textContent === 'Getting the voice ready…') showTtsStatus('')
+    },
+    onError: message => { ttsError = message },
   })
   speaker.play()
 }
 
+// An error keeps the bar open with the message, until you close it with the stop button.
 const syncListen = state => {
-  $('tts-bar').hidden = state === 'stopped'
-  $('r-listen').setAttribute('aria-pressed', String(state !== 'stopped'))
+  const stopped = state === 'stopped'
+  $('tts-bar').hidden = stopped && !ttsError
+  $('tts-bar').classList.toggle('has-error', stopped && !!ttsError)
+  if (stopped) showTtsStatus(ttsError)
+  $('r-listen').setAttribute('aria-pressed', String(!stopped))
   const play = $('tts-play')
-  play.classList.toggle('is-paused', state === 'paused')
-  const label = state === 'paused' ? 'Resume' : 'Pause'
+  play.classList.toggle('is-paused', state !== 'playing')
+  const label = stopped ? 'Read aloud' : state === 'paused' ? 'Resume' : 'Pause'
   play.setAttribute('aria-label', label)
   play.title = label
+  $('tts-stop').setAttribute('aria-label', stopped ? 'Close' : 'Stop reading')
+  $('tts-stop').title = stopped ? 'Close' : 'Stop reading'
 }
 
 // ---- Page thumbnails (PDFs) ----
