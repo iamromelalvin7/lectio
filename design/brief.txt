@@ -1,0 +1,67 @@
+Generate an image. The attached image is the reference logo mentioned below. Save the result as logo-concepts.png in the current directory, then reply with the saved file path.
+
+Act as a world-class brand identity designer specialising in premium digital products, minimalist typography and timeless app icons.
+
+Design a distinctive, sophisticated logo for “Lectio”, a modern reading application. The name comes from the Latin word meaning “reading”.
+
+Use the attached logo as a starting reference for its colour palette, simplicity and overall atmosphere, while completely reimagining its symbol to create a unique, memorable brand identity.
+
+CORE CONCEPT
+Create a custom, elegant capital letter “L” that seamlessly doubles as an open book or a folded book page. Integrate the two ideas into one cohesive, immediately recognisable symbol through clever use of negative space, intentional geometry and subtle curves.
+
+The letterform should feel naturally constructed from the pages of a book. Incorporate a small, understated antique-gold bookmark if it strengthens the composition.
+
+DESIGN DIRECTION
+- Premium, minimalist and timeless.
+- Modern digital sophistication with classical Roman influences.
+- Subtle editorial and luxury publishing-house aesthetics.
+- Clean, precise vector geometry.
+- Soft, intentional curves and carefully balanced proportions.
+- Strong, memorable silhouette.
+- Generous negative space.
+- Optically centred composition.
+- Recognisable at sizes as small as 16×16 pixels.
+- A distinctive symbol that can stand independently without a wordmark.
+
+COLOUR PALETTE
+- Midnight navy: #101E35
+- Deep blue: #1C3557
+- Warm ivory: #F5F1E8
+- Antique gold: #C9A66B
+
+Use midnight navy as the primary background, warm ivory for the main symbol and antique gold sparingly as a signature accent.
+
+BRAND PERSONALITY
+Intelligent, calm, refined, immersive, personal, trustworthy and quietly luxurious. The identity should evoke the feeling of opening a beautifully bound book in a quiet private library.
+
+VISUAL INSPIRATION
+Draw inspiration from the simplicity of Apple Books, the distinctive identity of Notion, the editorial sophistication of Penguin Classics and the precision of premium European luxury brands. Maintain an entirely original identity.
+
+AVOID
+- Generic stock book icons.
+- Simply placing an L on top of a book.
+- Overly literal illustrations.
+- Excessive details or thin lines.
+- Academic or religious symbolism.
+- Graduation caps, lightbulbs and quill pens.
+- Heavy gradients, bevels or artificial shadows.
+- 3D effects, glassmorphism or metallic textures.
+- Decorative elements without purpose.
+- AI-generated visual artefacts.
+- Mockups, environmental scenes or presentation props.
+
+OUTPUT
+Generate four genuinely distinct logo concepts arranged in a clean 2×2 grid:
+
+1. An L constructed from a folded book page.
+2. An open book with an L formed through negative space.
+3. A minimalist L integrated with a gold bookmark.
+4. A refined Roman-inspired serif L with subtle page-turning geometry.
+
+Present each concept as a premium rounded-square app icon with consistent dimensions, spacing and visual weight.
+
+Use flat vector-style artwork, exceptionally crisp edges and mathematically precise construction.
+
+No text, captions, numbering or wordmarks. Only the four logo concepts.
+
+The final result should feel like the identity of a professionally designed, globally competitive reading application worthy of an Apple Design Award.

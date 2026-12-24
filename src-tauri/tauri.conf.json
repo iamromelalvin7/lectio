@@ -1,0 +1,76 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Lectio",
+  "version": "0.2.0",
+  "identifier": "app.lectio.reader",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "beforeBuildCommand": "npm run build",
+    "devUrl": "http://localhost:5173",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "label": "main",
+        "title": "Lectio",
+        "width": 1280,
+        "height": 820,
+        "minWidth": 720,
+        "minHeight": 520,
+        "backgroundColor": "#F5F1E8",
+        "decorations": false
+      }
+    ],
+    "security": {
+      "csp": {
+        "default-src": "'self' ipc: http://ipc.localhost",
+        "script-src": "'self' 'wasm-unsafe-eval'",
+        "style-src": "'self' 'unsafe-inline' blob:",
+        "img-src": "'self' asset: http://asset.localhost blob: data:",
+        "font-src": "'self' blob: data:",
+        "connect-src": "'self' ipc: http://ipc.localhost asset: http://asset.localhost blob: data:",
+        "frame-src": "'self' blob:",
+        "worker-src": "'self' blob:",
+        "object-src": "'none'"
+      },
+      "assetProtocol": {
+        "enable": true,
+        "scope": [
+          "$DESKTOP/Book Library/**",
+          "$APPCACHE/covers/**"
+        ]
+      }
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [
+      "nsis"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.ico"
+    ],
+    "shortDescription": "Lectio",
+    "longDescription": "A quiet reader for your own book folder.",
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    },
+    "resources": {
+      "../node_modules/wordnet-db/dict/index.noun": "wordnet/index.noun",
+      "../node_modules/wordnet-db/dict/index.verb": "wordnet/index.verb",
+      "../node_modules/wordnet-db/dict/index.adj": "wordnet/index.adj",
+      "../node_modules/wordnet-db/dict/index.adv": "wordnet/index.adv",
+      "../node_modules/wordnet-db/dict/data.noun": "wordnet/data.noun",
+      "../node_modules/wordnet-db/dict/data.verb": "wordnet/data.verb",
+      "../node_modules/wordnet-db/dict/data.adj": "wordnet/data.adj",
+      "../node_modules/wordnet-db/dict/data.adv": "wordnet/data.adv",
+      "../node_modules/wordnet-db/LICENSE": "wordnet/LICENSE"
+    }
+  }
+}

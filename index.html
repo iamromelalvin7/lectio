@@ -1,0 +1,183 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lectio</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <script src="/appearance.js"></script>
+  <script type="module" src="/src/main.js"></script>
+  <!-- Linked here, not imported from JS, so the page never paints unstyled. -->
+  <link rel="stylesheet" href="/src/styles.css">
+</head>
+<body>
+  <header class="titlebar" data-tauri-drag-region>
+    <button id="side-toggle" class="side-btn tb-side" type="button" aria-expanded="true" aria-label="Hide sidebar" title="Hide sidebar">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9.5 4.5v15"/></svg>
+    </button>
+    <div class="tb-controls">
+      <button id="win-min" class="tb-btn" type="button" aria-label="Minimise" title="Minimise">
+        <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M0 5h10"/></svg>
+      </button>
+      <button id="win-max" class="tb-btn" type="button" aria-label="Maximise" title="Maximise">
+        <svg class="max" viewBox="0 0 10 10" aria-hidden="true"><rect x="0.5" y="0.5" width="9" height="9" rx="1"/></svg>
+        <svg class="restore" viewBox="0 0 10 10" aria-hidden="true"><rect x="0.5" y="2.5" width="7" height="7" rx="1"/><path d="M2.5 2.5V1.5a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-1"/></svg>
+      </button>
+      <button id="win-close" class="tb-btn tb-close" type="button" aria-label="Close" title="Close">
+        <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M0.5 0.5l9 9M9.5 0.5l-9 9"/></svg>
+      </button>
+    </div>
+  </header>
+  <section id="library" class="library">
+    <aside class="side" aria-label="Library">
+      <div class="brand-row">
+        <div class="brand"><svg class="brand-mark" viewBox="22 10 62.5 75" aria-hidden="true"><path fill="currentColor" d="M25 82 C33 75.5 39 71 44.6 67 L45.4 68 L81.5 68 C79.5 76 75.5 82 68 82 Z"/><path fill="currentColor" d="M25 27.5 C25 21.5 28 19 34 16.5 L49.5 13 L49.5 56 C49.5 58.5 48.6 59.6 47.6 60.2 C36 65 29 72 25 82 Z"/><path fill="#C9A66B" d="M25 82 C28.5 71.5 37 64 48 60 C46.5 66.5 38.5 74.5 25 82 Z"/></svg><span class="brand-word">Lectio</span></div>
+      </div>
+      <button id="search-expand" class="side-btn only-collapsed" type="button" aria-label="Search your books" title="Search your books">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg>
+      </button>
+      <label class="search">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg>
+        <input id="search" type="search" placeholder="Search your books" autocomplete="off" spellcheck="false">
+      </label>
+      <nav id="genre-nav" class="genre-nav" aria-label="Genres"></nav>
+      <div class="side-foot">
+        <button id="open-settings" class="folder-btn" type="button" title="Settings">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
+          <span class="folder-label">Settings</span>
+        </button>
+        <button id="appearance-toggle" class="side-btn mode-btn" type="button" aria-pressed="false" aria-label="Switch to dark mode" title="Switch to dark mode">
+          <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5Z"/></svg>
+          <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/></svg>
+        </button>
+      </div>
+    </aside>
+    <main id="shelf" class="shelf" tabindex="-1">
+      <header class="shelf-head">
+        <nav id="crumbs" class="crumbs" aria-label="Breadcrumb" hidden></nav>
+        <div class="shelf-title-row">
+          <h1 id="shelf-title">All books</h1>
+          <p id="shelf-count"></p>
+          <button id="group-toggle" class="toggle" type="button" aria-pressed="true" title="Show each series as one stack">Group series</button>
+        </div>
+      </header>
+      <div id="shelf-body"></div>
+    </main>
+  </section>
+
+  <dialog id="move-dialog" class="sheet" aria-labelledby="move-title">
+    <form id="move-form" method="dialog">
+      <h2 id="move-title" class="sheet-title">Category and tags</h2>
+      <p id="move-book" class="sheet-book"></p>
+      <div id="move-suggest" class="suggest" hidden></div>
+      <label class="field">
+        <span>Category</span>
+        <input id="move-cat" list="cat-options" autocomplete="off" spellcheck="false" required>
+      </label>
+      <label class="field">
+        <span>Subcategory</span>
+        <input id="move-sub" list="sub-options" autocomplete="off" spellcheck="false" placeholder="None">
+      </label>
+      <label class="field">
+        <span>Tags</span>
+        <input id="move-tags" autocomplete="off" spellcheck="false" placeholder="Separate with commas">
+      </label>
+      <datalist id="cat-options"></datalist>
+      <datalist id="sub-options"></datalist>
+      <p id="move-error" class="sheet-error" role="alert"></p>
+      <div class="sheet-actions">
+        <button class="btn" value="cancel" formnovalidate>Cancel</button>
+        <button class="btn primary" value="save">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+
+  <section id="reader" class="reader" data-theme="paper" hidden>
+    <div class="r-hot top" aria-hidden="true"></div>
+    <div class="r-hot bottom" aria-hidden="true"></div>
+    <header class="r-bar">
+      <button id="r-back" class="icon-btn" type="button" title="Back to library (Esc)" aria-label="Back to library">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg>
+      </button>
+      <button id="r-toc" class="icon-btn" type="button" title="Contents (T)" aria-label="Contents" aria-pressed="false">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M5 12h14M5 17h9"/></svg>
+      </button>
+      <h2 id="r-title" class="r-title"></h2>
+      <div class="r-tools">
+        <div id="font-tools" class="seg">
+          <button id="font-down" class="icon-btn type-btn" type="button" title="Smaller (Ctrl −)" aria-label="Smaller">A</button>
+          <input id="font-size" class="seg-label size-input" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" title="Type a size, or scroll over it. Ctrl 0 resets." aria-label="Text size">
+          <button id="font-up" class="icon-btn type-btn big" type="button" title="Larger (Ctrl +)" aria-label="Larger">A</button>
+        </div>
+        <div id="layout-tools" class="seg" role="radiogroup" aria-label="Page layout">
+          <button class="icon-btn" type="button" role="radio" data-set-layout="spread" title="Two pages" aria-label="Two pages"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5c-1.8-1.3-4.4-2-8-2v13c3.6 0 6.2.7 8 2 1.8-1.3 4.4-2 8-2v-13c-3.6 0-6.2.7-8 2Zm0 0v13"/></svg></button>
+          <button class="icon-btn" type="button" role="radio" data-set-layout="single" title="One page" aria-label="One page"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3.5h10v17H7z"/><path d="M10 8h4M10 11.5h4M10 15h3"/></svg></button>
+          <button class="icon-btn" type="button" role="radio" data-set-layout="scroll" title="Scroll" aria-label="Scroll"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4h8M8 20h8M12 7.5v9M9.5 10 12 7.5 14.5 10M9.5 14l2.5 2.5 2.5-2.5"/></svg></button>
+        </div>
+        <div id="theme-swatches" class="themes" role="radiogroup" aria-label="Theme"></div>
+        <button id="r-search" class="icon-btn" type="button" title="Search in book (Ctrl F)" aria-label="Search in book" aria-pressed="false">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m20 20-4.2-4.2"/></svg>
+        </button>
+        <button id="r-full" class="icon-btn" type="button" title="Full screen (F11)" aria-label="Full screen">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+        </button>
+      </div>
+    </header>
+
+    <div class="r-body">
+      <aside id="toc-panel" class="panel panel-left" hidden>
+        <div class="panel-tabs" role="tablist" aria-label="Contents and highlights">
+          <button id="tab-toc" class="panel-tab" type="button" role="tab" aria-selected="true" aria-controls="toc-list">Contents</button>
+          <button id="tab-hl" class="panel-tab" type="button" role="tab" aria-selected="false" aria-controls="hl-list">Highlights <span id="hl-count" class="hl-count"></span></button>
+        </div>
+        <div id="toc-list" class="toc-list" role="tabpanel" aria-labelledby="tab-toc"></div>
+        <div id="hl-list" class="toc-list hl-list" role="tabpanel" aria-labelledby="tab-hl" hidden></div>
+      </aside>
+
+      <div id="r-stage" class="r-stage"></div>
+
+      <aside id="search-panel" class="panel panel-right" hidden>
+        <form id="search-form" class="panel-search">
+          <input id="search-input" type="search" placeholder="Find in this book" autocomplete="off" spellcheck="false">
+        </form>
+        <div class="find-nav" id="find-nav" hidden>
+          <button id="find-prev" class="icon-btn" type="button" title="Previous match (Shift Enter)" aria-label="Previous match"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6"/></svg></button>
+          <button id="find-next" class="icon-btn" type="button" title="Next match (Enter)" aria-label="Next match"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+        </div>
+        <p id="search-status" class="search-status" aria-live="polite"></p>
+        <ol id="search-results" class="search-results"></ol>
+      </aside>
+
+      <aside id="lookup-panel" class="panel panel-right lookup" aria-labelledby="lookup-title" hidden>
+        <header class="lookup-head">
+          <h3 id="lookup-title" class="panel-title">Define</h3>
+          <button id="lookup-close" class="icon-btn" type="button" title="Close (Esc)" aria-label="Close"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+        </header>
+        <blockquote id="lookup-quote" class="lookup-quote"></blockquote>
+        <div id="lookup-body" class="lookup-body" aria-live="polite"></div>
+        <footer id="lookup-foot" class="lookup-foot" hidden></footer>
+      </aside>
+    </div>
+
+    <div id="sel-menu" class="sel-menu" role="toolbar" aria-label="Selected text" hidden>
+      <span class="sel-colors" role="group" aria-label="Highlight">
+        <button type="button" class="hl-dot" data-highlight="yellow" title="Highlight yellow" aria-label="Highlight yellow"></button>
+        <button type="button" class="hl-dot" data-highlight="green" title="Highlight green" aria-label="Highlight green"></button>
+        <button type="button" class="hl-dot" data-highlight="blue" title="Highlight blue" aria-label="Highlight blue"></button>
+        <button type="button" class="hl-dot" data-highlight="pink" title="Highlight pink" aria-label="Highlight pink"></button>
+      </span>
+      <button type="button" data-remove-highlight hidden>Remove</button>
+      <button type="button" data-lookup="define">Define</button>
+      <button type="button" data-lookup="explain">Explain</button>
+    </div>
+
+    <footer class="r-foot">
+      <span id="r-chapter" class="r-chapter"></span>
+      <input id="r-slider" class="r-slider" type="range" min="0" max="1" step="0.0001" value="0" aria-label="Position in book">
+      <span id="r-pos" class="r-pos"></span>
+    </footer>
+  </section>
+</body>
+</html>

@@ -1,0 +1,124 @@
+Generate an image. Save the result as lectio-identity.png in the current directory, then reply with the saved file path. Two images are attached: the full 2x2 concept grid, and a close-up crop of the chosen top-left concept.
+
+Act as a world-class brand identity designer and typography specialist. Create a premium, cohesive visual identity for “Lectio”, a modern digital reading application whose name comes from the Latin word for reading.
+
+Use the attached image as the primary visual reference. Select ONLY the top-left logo concept — the minimalist ivory letter L constructed from a folded book page with a gold underside.
+
+LOGO REFINEMENT
+
+Preserve the original concept, silhouette and visual personality of the top-left logo. Make subtle professional refinements to its execution:
+
+- Slightly reduce the thickness of the vertical stroke.
+- Refine the curvature of the folded page.
+- Make the gold fold geometrically precise and intentional.
+- Use a solid muted antique gold instead of a metallic gradient.
+- Improve optical alignment and visual balance.
+- Maintain generous negative space.
+- Ensure the symbol remains recognisable at small sizes.
+- Preserve the natural illusion of a turning book page.
+- Use crisp, mathematically precise vector-style geometry.
+
+Do not redesign the symbol into an entirely different concept.
+
+WORDMARK
+
+Create a beautiful, distinctive wordmark reading exactly “Lectio”.
+
+Use Newsreader Medium (500) as the primary typographic reference, with subtle custom letterform refinements.
+
+- Capital L followed by lowercase “ectio”.
+- Elegant contemporary serif typography.
+- Slightly tight tracking, approximately -0.035em.
+- Carefully considered optical kerning.
+- Balanced stroke contrast.
+- Refined editorial character.
+- Subtle classical Roman influences.
+- Ensure the lowercase letters feel sophisticated and legible.
+- Keep the wordmark understated, timeless and distinctive.
+
+The symbol and wordmark should feel designed together as a single cohesive identity.
+
+LOGO LOCKUP
+
+- Place the folded L symbol to the left of the Lectio wordmark.
+- Use the standalone symbol without a rounded-square container when paired with the wordmark.
+- Set the symbol height to approximately 1.25 times the wordmark's capital letter height.
+- Maintain comfortable, intentional spacing between the symbol and wordmark.
+- Optically centre both elements vertically.
+- Preserve the gold folded-page accent in both light and dark versions.
+
+COLOUR PALETTE
+
+Midnight Ink — #0B192C
+Oxford Navy — #132F53
+Warm Parchment — #F5F1E8
+Antique Gold — #C9A66B
+Charcoal — #252525
+Muted Slate — #78869A
+
+DARK MODE
+- Midnight Ink background.
+- Warm ivory symbol and wordmark.
+- Antique gold folded-page accent.
+
+LIGHT MODE
+- Warm parchment background.
+- Oxford Navy symbol and wordmark.
+- Antique gold folded-page accent.
+
+TYPOGRAPHY SYSTEM
+
+- Brand wordmark: Newsreader Medium.
+- Display headings: Newsreader Semibold.
+- Interface typography: Inter.
+- Reading typography: Source Serif 4.
+
+BRAND PERSONALITY
+
+Lectio should feel intelligent, quiet, sophisticated, intentional and immersive. Capture the atmosphere of a beautifully curated private library combined with the precision of a premium modern software application.
+
+Draw inspiration from the editorial elegance of luxury publishing houses, the simplicity of Apple, the precision of Linear and the warmth of Craft. Maintain a completely original visual identity.
+
+PRESENTATION AND OUTPUT
+
+Create a professionally art-directed brand identity presentation arranged in a clean, balanced editorial grid featuring:
+
+1. Primary horizontal logo lockup on a midnight navy background.
+2. Primary horizontal logo lockup on a warm parchment background.
+3. Standalone rounded-square application icon in dark mode.
+4. Standalone rounded-square application icon in light mode.
+5. Standalone folded L symbol without a container.
+6. Monochromatic black and white logo variations.
+7. Brand colour swatches with accurate hexadecimal values.
+8. A small, elegant typography specimen.
+
+Use the tagline “A quieter place to read.” sparingly in the typography specimen, separate from the primary logo.
+
+ART DIRECTION
+
+- Premium Swiss-inspired grid layout.
+- Generous whitespace.
+- Restrained, intentional composition.
+- Consistent visual hierarchy.
+- Flat, clean vector-style graphics.
+- Exceptional attention to typography and spacing.
+- High-resolution 4K presentation.
+- Landscape 16:9 aspect ratio.
+
+AVOID
+
+- Altering the chosen logo concept.
+- Using any of the other three reference logos.
+- Generic book illustrations.
+- Excessive gradients or shadows.
+- Metallic or glossy effects.
+- 3D mockups.
+- Glassmorphism.
+- Unnecessary decorative elements.
+- Overly ornate typography.
+- Corporate-looking generic branding.
+- Misspelling Lectio.
+- Random AI-generated text.
+- Watermarks.
+
+The final result should look like a meticulously crafted brand identity delivered by an internationally renowned design studio for a premium reading application. Every element should feel deliberate, consistent and production-ready.
