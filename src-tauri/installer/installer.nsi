@@ -1,4 +1,4 @@
-﻿; Lectio's installer: Tauri's own NSIS template (tauri-cli 2.13.1, unchanged) plus one page,
+; Lectio's installer: Tauri's own NSIS template (tauri-cli 2.13.1, unchanged) plus one page,
 ; "Choose voices", marked "Lectio:" below. When updating @tauri-apps/cli, copy the new template
 ; from crates/tauri-bundler/src/bundle/windows/nsis/installer.nsi and add that page again.
 Target {{installer_target}}

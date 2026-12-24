@@ -84,7 +84,7 @@
             </select>
           </label>
           <button id="group-toggle" class="toggle" type="button" aria-pressed="true" title="Show each series as one stack">Group series</button>
-          <button id="add-books" class="btn primary add-books" type="button" title="Add books to your library">
+          <button id="add-books" class="btn add-books" type="button" title="Add books (Ctrl+O)" aria-keyshortcuts="Control+O">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>
             <span>Add books</span>
           </button>
@@ -119,6 +119,7 @@
       <datalist id="sub-options"></datalist>
       <p id="move-error" class="sheet-error" role="alert"></p>
       <div class="sheet-actions">
+        <button id="move-remove" class="btn sheet-remove" type="button">Remove from library…</button>
         <button class="btn" value="cancel" formnovalidate>Cancel</button>
         <button class="btn primary" value="save">Save</button>
       </div>

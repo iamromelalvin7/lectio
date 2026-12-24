@@ -34,6 +34,7 @@ test.describe('Managing the library', () => {
     const place = join(work, 'Shelf A')
     const { mkdirSync } = await import('node:fs')
     mkdirSync(place)
+    await page.locator('#genre-nav [data-all]').click()
     const result = await invoke(page, 'set_library_location', { folder: place, moveBooks: false })
     expect(result.root).toBe(join(place, 'Book Library'))
     await page.evaluate(() => window.__lectioRefresh({ force: true }))
@@ -54,6 +55,21 @@ test.describe('Managing the library', () => {
     await page.evaluate(path => window.__lectioAddBooks([path]), source)
     await expect(page.locator('#toast')).toContainText('already in your library')
     expect((await invoke(page, 'list_books')).books).toHaveLength(1)
+
+    // The details sheet offers Remove from library (it asks first, in a Windows dialog).
+    await page.locator('.book[data-path]').first().click({ button: 'right' })
+    await expect(page.locator('#move-dialog')).toBeVisible()
+    await expect(page.locator('#move-remove')).toHaveText('Remove from library…')
+    await page.locator('#move-dialog').getByRole('button', { name: 'Cancel' }).click()
+    // Removing sends the file to the Recycle Bin; files outside the library are refused.
+    const added = (await invoke(page, 'list_books')).books[0].path
+    await expect(invoke(page, 'remove_book', { path: source })).rejects.toThrow(/not in your library/)
+    await invoke(page, 'remove_book', { path: added })
+    expect((await invoke(page, 'list_books')).books).toHaveLength(0)
+    expect(existsSync(source)).toBe(true)
+    // Add it back for the next test.
+    await page.evaluate(path => window.__lectioAddBooks([path]), source)
+    await expect.poll(async () => (await invoke(page, 'list_books')).books.map(b => b.category), { timeout: 30_000 }).toEqual(['Programming'])
   })
 
   test('changing the location can move the books, folders and all', async ({ app: page }) => {

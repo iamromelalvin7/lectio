@@ -61,7 +61,9 @@
       "nsis": {
         "installMode": "currentUser",
         "template": "installer/installer.nsi",
-        "installerHooks": "installer/hooks.nsh"
+        "installerHooks": "installer/hooks.nsh",
+        "installerIcon": "icons/icon.ico",
+        "sidebarImage": "installer/sidebar.bmp"
       }
     },
     "resources": {
@@ -77,7 +79,9 @@
       "dll/DirectML.dll": "DirectML.dll",
       "kokoro/model_quantized.onnx": "kokoro/model_quantized.onnx"
     },
-    "createUpdaterArtifacts": true
+    "createUpdaterArtifacts": true,
+    "copyright": "© 2026 Lectio",
+    "publisher": "Lectio"
   },
   "plugins": {
     "updater": {

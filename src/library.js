@@ -1,5 +1,5 @@
 import { invoke } from '@tauri-apps/api/core'
-import { open as openDialog } from '@tauri-apps/plugin-dialog'
+import { message, open as openDialog } from '@tauri-apps/plugin-dialog'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { coverSrc, resetCoverQueue, showCover, watchCover } from './covers.js'
 import { classify, extractTags } from './classify.js'
@@ -55,6 +55,13 @@ export const initLibrary = open => {
   onOpen = open
   $('add-books').addEventListener('click', () => addBooks())
   watchDrops()
+  // Ctrl+O, the usual "open a file" shortcut, adds books from anywhere in the library.
+  document.addEventListener('keydown', e => {
+    if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'o') return
+    if ($('library').hidden || document.querySelector('dialog[open]')) return
+    e.preventDefault()
+    addBooks()
+  })
   // Tests can't use the file picker or drag files in, so development builds expose these.
   if (import.meta.env.DEV) Object.assign(window, { __lectioAddBooks: addBooks, __lectioRefresh: refresh })
 
@@ -335,6 +342,10 @@ const renderHead = () => {
   $('group-toggle').hidden = Boolean(seriesGroup) || Boolean(page) || Boolean(selection.finished)
   $('shelf-count').hidden = Boolean(page)
   $('sort-pick').hidden = Boolean(page) || Boolean(seriesGroup)
+  // Adding books belongs to the library as a whole, so the button is on All books only (and on
+  // the empty library). Elsewhere: drag books in, or Ctrl+O.
+  const home = !query && !page && !selection.category && !selection.series && !selection.finished
+  $('add-books').hidden = !home || !library.books.length
 }
 
 const renderNav = (tree = buildTree(library.books)) => {
@@ -892,6 +903,26 @@ const initMoveDialog = () => {
     saveMove()
   })
   $('move-dialog').addEventListener('close', () => { editing = null })
+  $('move-remove').addEventListener('click', () => removeBook(editing))
+}
+
+// Removing a book moves its file to the Recycle Bin, so it can be restored. Its reading
+// position, highlights and notes are kept: restoring the file brings them back.
+const removeBook = async book => {
+  if (!book) return
+  const answer = await message(
+    `“${book.title}” will be removed from your library and moved to the Recycle Bin. You can restore it from there.`,
+    { title: 'Remove book', kind: 'warning', buttons: { ok: 'Move to Recycle Bin', cancel: 'Cancel' } },
+  ).catch(() => 'Cancel')
+  if (!(answer === 'Ok' || answer === 'ok' || answer === 'Move to Recycle Bin')) return
+  try {
+    await invoke('remove_book', { path: book.path })
+    $('move-dialog').close()
+    toast(`Moved “${book.title}” to the Recycle Bin.`)
+    await refresh({ force: true })
+  } catch (error) {
+    $('move-error').textContent = `Couldn't remove the book: ${String(error?.message ?? error)}`
+  }
 }
 
 const openMoveDialog = book => {

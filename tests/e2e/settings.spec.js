@@ -47,32 +47,63 @@ test.describe('Settings: updates', () => {
 })
 
 test.describe('Settings: Kokoro voices', () => {
-  test('lists every voice with a sample, and downloads and removes a voice', async ({ page }) => {
+  test('Manage voices: filter, play a sample, and download or remove on Save only', async ({ page }) => {
     test.setTimeout(90_000)
     await page.locator('#open-settings').click()
-    const rows = page.locator('.voice-row')
-    await expect(rows).toHaveCount(28)
     const installed = (await invoke(page, 'kokoro_voices')).map(v => v.id)
-    for (const id of installed) await expect(page.locator(`.voice-row[data-voice="${id}"] .voice-status`)).toHaveText('Installed')
+    await expect(page.locator('.voice-count')).toContainText(`${installed.length} of 28 voices installed`)
+    // The page itself has no long list.
+    await expect(page.locator('.set-group .voice-row')).toHaveCount(0)
+
+    await page.locator('#manage-voices').click()
+    const sheet = page.locator('dialog.voice-sheet[open]')
+    await expect(sheet).toBeVisible()
+    const rows = sheet.locator('.voice-row')
+    await expect(rows).toHaveCount(28)
+    for (const id of installed) await expect(sheet.locator(`.voice-row[data-voice="${id}"] input`)).toBeChecked()
+    await expect(sheet.getByRole('button', { name: 'Save' })).toBeDisabled()
+
+    // Filters: British, then British male.
+    await sheet.getByRole('radio', { name: 'British' }).click()
+    await expect(sheet.locator('.voice-row:visible')).toHaveCount(8)
+    await sheet.getByRole('radio', { name: 'Male', exact: true }).click()
+    await expect(sheet.locator('.voice-row:visible')).toHaveCount(4)
+    await sheet.getByRole('radiogroup', { name: 'Accent' }).getByRole('radio', { name: 'All' }).click()
+    await sheet.getByRole('radiogroup', { name: 'Voice' }).getByRole('radio', { name: 'All' }).click()
+    await expect(sheet.locator('.voice-row:visible')).toHaveCount(28)
 
     // A sample plays (muted in tests) and the button turns into Stop.
-    const heart = page.locator('.voice-row[data-voice="af_heart"] .voice-play')
+    const heart = sheet.locator('.voice-row[data-voice="af_heart"] .voice-play')
     await heart.click()
     await expect(heart).toHaveAttribute('aria-label', 'Stop')
     await heart.click()
     await expect(heart).toHaveAttribute('aria-label', 'Play a sample of Heart')
-    const sample = await page.evaluate(async () => (await fetch('/voices/samples/am_santa.wav')).headers.get('content-type'))
-    expect(sample).toContain('audio')
 
-    // A voice that isn't installed downloads, then can be removed again.
     const id = ['am_santa', 'bm_lewis', 'af_sky'].find(v => !installed.includes(v))
     test.skip(!id, 'All test voices are already installed')
-    const row = page.locator(`.voice-row[data-voice="${id}"]`)
-    await row.getByRole('button', { name: 'Download' }).click()
-    await expect(row.locator('.voice-status')).toHaveText('Installed', { timeout: 60_000 })
+    const row = sheet.locator(`.voice-row[data-voice="${id}"]`)
+
+    // Ticking a voice only stages it; Cancel leaves everything as it was.
+    await row.locator('input').check()
+    await expect(row.locator('.voice-status')).toHaveText('Will download')
+    await sheet.getByRole('button', { name: 'Cancel' }).click()
+    await expect(sheet).toHaveCount(0)
+    expect((await invoke(page, 'kokoro_voices')).map(v => v.id)).not.toContain(id)
+
+    // Save downloads it.
+    await page.locator('#manage-voices').click()
+    await sheet.locator(`.voice-row[data-voice="${id}"] input`).check()
+    await sheet.getByRole('button', { name: 'Save' }).click()
+    await expect(sheet).toHaveCount(0, { timeout: 60_000 })
     expect((await invoke(page, 'kokoro_voices')).map(v => v.id)).toContain(id)
-    await row.getByRole('button', { name: 'Remove' }).click()
-    await expect(row.getByRole('button', { name: 'Download' })).toBeVisible()
+    await expect(page.locator('.voice-count')).toContainText(`${installed.length + 1} of 28`)
+
+    // And removing it again.
+    await page.locator('#manage-voices').click()
+    await sheet.locator(`.voice-row[data-voice="${id}"] input`).uncheck()
+    await expect(sheet.locator(`.voice-row[data-voice="${id}"] .voice-status`)).toHaveText('Will be removed')
+    await sheet.getByRole('button', { name: 'Save' }).click()
+    await expect(sheet).toHaveCount(0)
     expect((await invoke(page, 'kokoro_voices')).map(v => v.id)).not.toContain(id)
   })
 })

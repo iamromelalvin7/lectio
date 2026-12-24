@@ -31,6 +31,7 @@ You can also drop books straight into the library folder in File Explorer: they'
 - **Continue reading** at the top, and sorting by title, author, recently read or progress.
 - **Search inside your books:** the library search also finds words in the text of every book, and opens the book at the match. Lectio indexes your books in the background, on your computer.
 - Mark a book **Finished** from its details (right-click or ⋯). Finished books get their own shelf.
+- **Remove from library** in a book's details moves the file to the Recycle Bin, so you can restore it (with its position and notes).
 
 **Reading**
 - Two-page, one-page or continuous-scroll layouts, for ebooks and PDFs.
@@ -70,7 +71,7 @@ You can also drop books straight into the library folder in File Explorer: they'
 
 **Kokoro** (the default) is free and works offline from the first launch: the voice model comes with the installer (that's why it's about 100 MB), along with the voices you pick on its **Choose voices** page. Nothing you read leaves your computer. On a typical laptop it makes speech about twice as fast as it's read.
 
-There are 28 English voices (American and British, female and male). **Settings → Read aloud → Voices** plays a sample of each, downloads more (about 0.5 MB each) and removes ones you don't use. The voice menu in the read-aloud bar lists the voices you have.
+There are 28 English voices (American and British, female and male). **Settings → Read aloud → Manage voices** lists them by accent and gender: play a sample, tick the voices you want and choose **Save** to download them (about 0.5 MB each) or remove the ones you unticked. The voice menu in the read-aloud bar lists the voices you have.
 
 **ElevenLabs** (optional) has the most lifelike voices, but needs internet and uses your ElevenLabs credits. A free account gets about 10,000 characters a month, roughly a chapter.
 
@@ -103,6 +104,7 @@ The key is stored in Windows Credential Manager, not in a file, and is only sent
 | Next / previous page | → / ←, Page Down / Page Up, Space / Shift+Space |
 | Scroll a line (scroll layout) | ↓ / ↑ |
 | Larger / smaller / reset size | Ctrl + / Ctrl − / Ctrl 0 |
+| Add books (library) | Ctrl O |
 | Search in book | Ctrl F |
 | Contents | T |
 | Fullscreen | F11 |

@@ -371,6 +371,17 @@ fn remove_empty_dirs(dir: &Path, root: &Path) {
 }
 
 // Moves a book within the library to <Category>/<Subcategory>. Never overwrites: clashes get " (2)".
+/// Removes a book from the library by moving its file to the Recycle Bin, so it can be restored.
+#[tauri::command]
+fn remove_book(app: AppHandle, path: String) -> Result<(), String> {
+    let root = library_root(&app)?;
+    let file = PathBuf::from(&path);
+    if !file.is_file() || !inside(&file, &root) {
+        return Err("That file is not in your library".into());
+    }
+    trash::delete(&file).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 fn move_book(
     app: AppHandle,
@@ -595,6 +606,7 @@ pub fn run() {
             import_books,
             ai::ai_sort_books,
             move_book,
+            remove_book,
             save_cover,
             save_text,
             index_sync,

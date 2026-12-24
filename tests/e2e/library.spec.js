@@ -118,3 +118,28 @@ test.describe('Library', () => {
     }, word)).toBe(true)
   })
 })
+
+test.describe('Add books placement', () => {
+  test('Add books is on All books only; other views use drag-and-drop or Ctrl+O', async ({ page }) => {
+    const add = page.locator('#add-books')
+    await expect(add).toBeVisible()
+    await expect(add).toHaveAttribute('aria-keyshortcuts', 'Control+O')
+    // A category
+    await page.locator('#genre-nav .genre-link:not([data-all])').first().click()
+    await expect(add).toBeHidden()
+    // Settings and reading stats
+    await page.locator('#open-settings').click()
+    await expect(add).toBeHidden()
+    await page.locator('#open-stats').click()
+    await expect(add).toBeHidden()
+    // A search
+    await page.locator('#genre-nav [data-all]').click()
+    await expect(add).toBeVisible()
+    await page.evaluate(() => {
+      const input = document.getElementById('search')
+      input.value = 'the'
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await expect(add).toBeHidden()
+  })
+})

@@ -210,12 +210,56 @@ const aiGroup = () => {
   return section
 }
 
-// Every Kokoro voice: hear a sample, download it, or remove it.
+// Kokoro voices. Settings shows a one-line summary; Manage voices opens a dialog where you
+// can filter, play samples and tick the voices to keep. Nothing changes until Save.
 const PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l10.5-6.5z"/></svg>'
 const STOP = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="1.5"/></svg>'
 
-const voiceList = () => {
-  const wrap = el('div', 'voice-list')
+const segmented = (label, options, onPick) => {
+  const bar = el('div', 'seg')
+  bar.setAttribute('role', 'radiogroup')
+  bar.setAttribute('aria-label', label)
+  const buttons = options.map(([value, text], i) => {
+    const b = el('button', 'seg-btn', text)
+    b.type = 'button'
+    b.dataset.value = value
+    b.setAttribute('role', 'radio')
+    b.setAttribute('aria-checked', String(i === 0))
+    b.addEventListener('click', () => {
+      buttons.forEach(x => x.setAttribute('aria-checked', String(x === b)))
+      onPick(value)
+    })
+    return b
+  })
+  bar.append(...buttons)
+  return bar
+}
+
+const openVoiceManager = async onSaved => {
+  const have = await installedVoices({ fresh: true })
+  const keep = new Set(have.keys())
+  const filter = { accent: 'all', gender: 'all' }
+
+  const dialog = el('dialog', 'sheet voice-sheet')
+  dialog.setAttribute('aria-labelledby', 'voice-sheet-title')
+  const form = el('form')
+  form.method = 'dialog'
+  const title = el('h2', 'sheet-title', 'Voices')
+  title.id = 'voice-sheet-title'
+  const intro = el('p', 'sheet-book', 'Select the voices you want available for read aloud. Play a sample to hear one.')
+
+  const filters = el('div', 'voice-filters')
+  const list = el('div', 'voice-scroll')
+  list.setAttribute('role', 'list')
+  const empty = el('p', 'voice-empty', 'No voices match these filters.')
+  const error = el('p', 'sheet-error')
+  error.setAttribute('role', 'alert')
+  const summary = el('span', 'voice-summary')
+  const cancel = btn('Cancel', () => dialog.close())
+  const save = el('button', 'btn primary', 'Save')
+  save.type = 'submit'
+
+  // One sample at a time.
   const sample = new Audio()
   let playing = null
   const stopSample = () => {
@@ -229,69 +273,154 @@ const voiceList = () => {
   }
   sample.onended = stopSample
 
-  const render = async () => {
-    const have = await installedVoices({ fresh: true })
-    const rows = []
-    for (const [accent, title] of [['American', 'American English'], ['British', 'British English']]) {
-      rows.push(el('h4', 'voice-group', title))
-      for (const v of KOKORO_VOICES.filter(v => v.accent === accent)) {
-        const row = el('div', 'voice-row')
-        row.dataset.voice = v.id
-        const play = el('button', 'voice-play')
-        play.type = 'button'
-        play.dataset.label = `Play a sample of ${v.name}`
-        play.setAttribute('aria-label', play.dataset.label)
-        play.title = play.dataset.label
-        play.innerHTML = PLAY
-        play.addEventListener('click', () => {
-          const was = playing
-          stopSample()
-          if (was === play) return
-          sample.src = voiceSample(v.id)
-          sample.volume = settings.ttsVolume ?? 1
-          sample.play().catch(() => {})
-          playing = play
-          play.innerHTML = STOP
-          play.setAttribute('aria-label', 'Stop')
-          play.title = 'Stop'
-        })
-        const name = el('span', 'voice-name', v.name)
-        const meta = el('span', 'voice-meta', v.gender)
-        const status = el('span', 'voice-status', have.has(v.id) ? 'Installed' : '')
-        const action = have.has(v.id)
-          ? btn('Remove', async () => {
-            action.disabled = true
-            try {
-              await removeVoice(v.id)
-            } catch (error) {
-              status.textContent = String(error?.message ?? error)
-            }
-            render()
-          }, 'btn voice-action')
-          : btn('Download', async () => {
-            action.disabled = true
-            action.textContent = 'Downloading…'
-            try {
-              await downloadVoice(v.id)
-              render()
-            } catch (error) {
-              status.className = 'voice-status set-error'
-              status.textContent = 'Download failed'
-              status.title = String(error?.message ?? error)
-              action.disabled = false
-              action.textContent = 'Retry'
-            }
-          }, 'btn voice-action')
-        // One voice always stays, so read aloud works offline.
-        if (have.has(v.id) && have.size === 1) {
-          action.disabled = true
-          action.title = 'At least one voice stays installed'
-        }
-        row.append(play, name, meta, status, action)
-        rows.push(row)
+  const changes = () => ({
+    add: [...keep].filter(id => !have.has(id)),
+    drop: [...have.keys()].filter(id => !keep.has(id)),
+  })
+  const update = () => {
+    const { add, drop } = changes()
+    const parts = [`${keep.size} of ${KOKORO_VOICES.length} selected`]
+    if (add.length) parts.push(`${add.length} to download (${(add.length * 0.5).toFixed(1)} MB)`)
+    if (drop.length) parts.push(`${drop.length} to remove`)
+    summary.textContent = parts.join(', ')
+    save.disabled = !add.length && !drop.length
+    for (const row of list.children) {
+      const id = row.dataset.voice
+      const box = row.querySelector('input')
+      box.checked = keep.has(id)
+      // The last selected voice stays, so read aloud always has one.
+      box.disabled = keep.size === 1 && keep.has(id)
+      const state = row.querySelector('.voice-status')
+      state.textContent = keep.has(id) && !have.has(id) ? 'Will download'
+        : !keep.has(id) && have.has(id) ? 'Will be removed'
+        : have.has(id) ? 'Installed' : ''
+      state.dataset.change = keep.has(id) !== have.has(id) ? (keep.has(id) ? 'add' : 'drop') : ''
+    }
+  }
+  const applyFilter = () => {
+    let shown = 0
+    for (const row of list.children) {
+      const v = KOKORO_VOICES.find(x => x.id === row.dataset.voice)
+      const show = (filter.accent === 'all' || v.accent === filter.accent) && (filter.gender === 'all' || v.gender === filter.gender)
+      row.hidden = !show
+      if (show) shown++
+    }
+    empty.hidden = shown > 0
+  }
+
+  for (const v of KOKORO_VOICES) {
+    const row = el('div', 'voice-row')
+    row.dataset.voice = v.id
+    row.setAttribute('role', 'listitem')
+    const play = el('button', 'voice-play')
+    play.type = 'button'
+    play.dataset.label = `Play a sample of ${v.name}`
+    play.setAttribute('aria-label', play.dataset.label)
+    play.title = play.dataset.label
+    play.innerHTML = PLAY
+    play.addEventListener('click', () => {
+      const was = playing
+      stopSample()
+      if (was === play) return
+      sample.src = voiceSample(v.id)
+      sample.volume = settings.ttsVolume ?? 1
+      sample.play().catch(() => {})
+      playing = play
+      play.innerHTML = STOP
+      play.setAttribute('aria-label', 'Stop')
+      play.title = 'Stop'
+    })
+    const pick = el('label', 'voice-pick')
+    const box = el('input')
+    box.type = 'checkbox'
+    box.addEventListener('change', () => {
+      if (box.checked) keep.add(v.id)
+      else keep.delete(v.id)
+      update()
+    })
+    const text = el('span', 'voice-text')
+    text.append(el('span', 'voice-name', v.name), el('span', 'voice-meta', `${v.accent}, ${v.gender.toLowerCase()}`))
+    pick.append(box, text)
+    row.append(play, pick, el('span', 'voice-status'))
+    list.append(row)
+  }
+
+  filters.append(
+    segmented('Accent', [['all', 'All'], ['American', 'American'], ['British', 'British']], value => { filter.accent = value; applyFilter() }),
+    segmented('Voice', [['all', 'All'], ['Female', 'Female'], ['Male', 'Male']], value => { filter.gender = value; applyFilter() }),
+  )
+
+  const actions = el('div', 'sheet-actions')
+  actions.append(summary, cancel, save)
+  form.append(title, intro, filters, list, empty, error, actions)
+  dialog.append(form)
+
+  form.addEventListener('submit', async e => {
+    e.preventDefault()
+    const { add, drop } = changes()
+    stopSample()
+    save.disabled = true
+    cancel.disabled = true
+    list.inert = true
+    filters.inert = true
+    error.textContent = ''
+    const failed = []
+    for (const [i, id] of add.entries()) {
+      save.textContent = `Downloading ${i + 1} of ${add.length}…`
+      try {
+        await downloadVoice(id)
+        have.set(id, 'downloaded')
+      } catch {
+        failed.push(KOKORO_VOICES.find(v => v.id === id).name)
       }
     }
-    wrap.replaceChildren(el('h4', 'set-sub voice-title', 'Voices'), el('p', 'set-note', 'Play a sample to hear a voice. Each voice is about 0.5 MB.'), ...rows)
+    for (const id of drop) {
+      try {
+        await removeVoice(id)
+        have.delete(id)
+      } catch {
+        failed.push(KOKORO_VOICES.find(v => v.id === id).name)
+      }
+    }
+    save.textContent = 'Save'
+    cancel.disabled = false
+    list.inert = false
+    filters.inert = false
+    if (failed.length) {
+      error.textContent = `Couldn’t update ${failed.join(', ')}. Check your connection and try again.`
+      update()
+      return
+    }
+    dialog.close()
+    onSaved?.()
+  })
+  dialog.addEventListener('close', () => {
+    stopSample()
+    dialog.remove()
+  })
+
+  document.body.append(dialog)
+  update()
+  applyFilter()
+  dialog.showModal()
+  filters.querySelector('.seg-btn')?.focus()
+}
+
+const voiceList = () => {
+  const wrap = el('div', 'voice-list')
+  const render = async () => {
+    const have = await installedVoices({ fresh: true })
+    const names = KOKORO_VOICES.filter(v => have.has(v.id)).map(v => v.name)
+    const shown = names.length > 3 ? `${names.slice(0, 3).join(', ')} and ${names.length - 3} more` : names.join(', ')
+    const manage = btn('Manage voices…', () => openVoiceManager(render), 'btn')
+    manage.id = 'manage-voices'
+    const actions = el('div', 'set-actions')
+    actions.append(manage)
+    wrap.replaceChildren(
+      el('h4', 'set-sub voice-title', 'Voices'),
+      el('p', 'set-state voice-count', `${have.size} of ${KOKORO_VOICES.length} voices installed: ${shown}.`),
+      actions,
+    )
   }
   render()
   return wrap
