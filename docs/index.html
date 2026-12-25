@@ -118,6 +118,25 @@
     @media (hover: hover) { .foot a:hover { color: var(--text-primary); text-decoration-color: currentColor; } }
     .foot a:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; border-radius: 2px; }
 
+    .feedback { max-width: 620px; margin-top: 56px; padding-top: 28px; border-top: 1px solid var(--rule); }
+    .feedback h2 { margin: 0; font: 500 clamp(1.6rem, 2.6vw, 2.1rem)/1.15 var(--serif); letter-spacing: -0.01em; }
+    .feedback > p { margin: 10px 0 22px; color: var(--text-secondary); }
+    .feedback label { display: block; margin-bottom: 14px; color: var(--text-secondary); font-size: 0.92rem; font-weight: 500; }
+    .feedback label small { color: var(--text-muted); font-weight: 400; }
+    .feedback input, .feedback textarea { display: block; width: 100%; margin-top: 6px; padding: 12px 14px; border: 1px solid rgba(11, 25, 44, 0.18); border-radius: 10px; background: #fbf9f4; color: var(--text-primary); font: 400 16px/1.5 var(--sans); transition: border-color 160ms var(--ease), box-shadow 160ms var(--ease); }
+    .feedback textarea { min-height: 132px; resize: vertical; }
+    .feedback input:focus, .feedback textarea:focus { outline: none; border-color: var(--accent-primary); box-shadow: 0 0 0 3px rgba(19, 47, 83, 0.12); }
+    .feedback .pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 16px; }
+    .feedback .trap { position: absolute; left: -9999px; width: 1px; height: 1px; overflow: hidden; }
+    .send { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 0 24px; border: 1px solid var(--accent-primary); border-radius: 12px; background: transparent; color: var(--accent-primary); font: 500 1rem/1 var(--sans); cursor: pointer; transition: background-color 180ms var(--ease), color 180ms var(--ease), transform 180ms var(--ease); -webkit-tap-highlight-color: transparent; touch-action: manipulation; user-select: none; }
+    .send:active { transform: scale(0.97); }
+    .send:focus-visible { outline: 3px solid var(--brass); outline-offset: 3px; }
+    .send[disabled] { opacity: 0.6; cursor: default; }
+    @media (hover: hover) { .send:hover:not([disabled]) { background: var(--accent-primary); color: var(--bg-surface); } }
+    .sent-note { min-height: 1.6em; margin: 14px 0 0; color: var(--text-secondary); font-size: 0.95rem; }
+    .sent-note.bad { color: #9b2c1f; }
+    @media (max-width: 560px) { .feedback .pair { grid-template-columns: 1fr; } .send { width: 100%; } }
+
     /* One entrance on load. */
     [data-enter] > * { animation: rise 520ms var(--ease) both; }
     [data-enter] > :nth-child(2) { animation-delay: 60ms; }
@@ -159,6 +178,27 @@
       <h2 id="warning-title">If Windows says “Windows protected your PC”</h2>
       <p>Choose <b>More info</b>, then <b>Run anyway</b>. Windows shows this for new apps it hasn’t seen many times yet. Lectio’s code is public on GitHub, and the installer is built from it.</p>
     </section>
+
+    <section class="feedback" id="feedback" aria-labelledby="feedback-title">
+      <h2 id="feedback-title">Tell me what you think</h2>
+      <p>What you like, what annoys you, what you wish it did. I read every message.</p>
+      <form id="feedback-form" novalidate>
+        <label>Your message
+          <textarea id="fb-message" name="message" required maxlength="4000"></textarea>
+        </label>
+        <div class="pair">
+          <label>Name <small>(optional)</small>
+            <input id="fb-name" name="name" type="text" autocomplete="name" maxlength="100">
+          </label>
+          <label>Email <small>(optional, if you’d like a reply)</small>
+            <input id="fb-email" name="email" type="email" autocomplete="email" maxlength="200" spellcheck="false">
+          </label>
+        </div>
+        <label class="trap" aria-hidden="true">Website <input name="website" tabindex="-1" autocomplete="off"></label>
+        <button class="send" id="fb-send" type="submit">Send feedback</button>
+        <p class="sent-note" id="fb-note" role="status"></p>
+      </form>
+    </section>
   </main>
 
   <footer class="foot">
@@ -177,6 +217,47 @@
         if (version) document.getElementById('release').textContent = `Version ${version}`
       })
       .catch(() => {})
+
+    // Counts a visit and each press of Download. No cookies; the stats service keeps no IP addresses.
+    const STATS = 'https://lectio-stats.iamromelalvin7.workers.dev'
+    const ref = new URLSearchParams(location.search).get('ref') || ''
+    const hit = k => {
+      const body = new Blob([JSON.stringify({ k, s: ref, r: document.referrer })], { type: 'text/plain' })
+      if (!navigator.sendBeacon?.(`${STATS}/e`, body)) fetch(`${STATS}/e`, { method: 'POST', body, keepalive: true, mode: 'no-cors' }).catch(() => {})
+    }
+    hit('view')
+    document.getElementById('download').addEventListener('click', () => hit('download'))
+
+    // Feedback is saved for Lectio's maker and, when WEB3FORMS_KEY is set, also emailed to them.
+    const WEB3FORMS_KEY = ''
+    const form = document.getElementById('feedback-form')
+    const note = document.getElementById('fb-note')
+    const button = document.getElementById('fb-send')
+    form.addEventListener('submit', async event => {
+      event.preventDefault()
+      const data = Object.fromEntries(new FormData(form))
+      data.message = data.message.trim()
+      note.className = 'sent-note'
+      if (data.message.length < 2) { note.className = 'sent-note bad'; note.textContent = 'Write your message first.'; form.message.focus(); return }
+      if (data.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email.trim())) { note.className = 'sent-note bad'; note.textContent = 'Check your email address, or leave it empty.'; form.email.focus(); return }
+      button.disabled = true
+      note.textContent = 'Sending…'
+      try {
+        const r = await fetch(`${STATS}/feedback`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data) })
+        const out = await r.json().catch(() => ({}))
+        if (!r.ok) throw new Error(out.error || 'Your message didn’t send. Try again in a moment.')
+        if (WEB3FORMS_KEY && !data.website) {
+          fetch('https://api.web3forms.com/submit', { method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json' }, body: JSON.stringify({ access_key: WEB3FORMS_KEY, subject: 'New Lectio feedback', from_name: data.name || 'Lectio website', name: data.name || 'Not given', email: data.email || undefined, replyto: data.email || undefined, message: data.message }) }).catch(() => {})
+        }
+        form.reset()
+        note.textContent = 'Thanks. Your message is on its way to me.'
+      } catch (e) {
+        note.className = 'sent-note bad'
+        note.textContent = e.message === 'Failed to fetch' ? 'Your message didn’t send. Check your connection and try again.' : e.message
+      } finally {
+        button.disabled = false
+      }
+    })
   </script>
 </body>
 </html>
