@@ -15,6 +15,39 @@
   <style>
     /* A preview: the window chrome is decoration, and nothing opens. */
     .titlebar .tb-controls { pointer-events: none; }
+    /* Sort by, in Lectio's style rather than the system dropdown. */
+    .sort-pick { position: relative; }
+    .sort-btn {
+      height: 30px; display: inline-flex; align-items: center; gap: 6px; padding: 0 7px 0 10px;
+      border: 1px solid var(--rule); border-radius: 7px; background: var(--field); color: var(--ink);
+      font: 13px var(--sans); -webkit-tap-highlight-color: transparent; user-select: none;
+      transition: border-color 150ms var(--ease), background-color 150ms var(--ease), transform 150ms var(--ease);
+    }
+    .sort-btn:active { transform: scale(0.97); }
+    .sort-btn svg, .sort-opt svg { width: 14px; height: 14px; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .sort-btn svg { stroke: var(--ink-3); transition: transform 200ms var(--ease); }
+    .sort-btn[aria-expanded='true'] { border-color: var(--ink-3); }
+    .sort-btn[aria-expanded='true'] svg { transform: rotate(180deg); }
+    .sort-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .sort-menu {
+      position: absolute; top: calc(100% + 6px); z-index: 15; min-width: 168px; padding: 4px;
+      display: flex; flex-direction: column; gap: 1px;
+      border: 1px solid var(--rule); border-radius: 10px; background: var(--paper);
+      box-shadow: 0 14px 34px -16px rgba(0, 0, 0, 0.5);
+      transform-origin: top left; animation: sort-in 160ms var(--ease);
+    }
+    @keyframes sort-in { from { opacity: 0; transform: translateY(-4px) scale(0.98); } }
+    .sort-opt {
+      display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%;
+      padding: 7px 8px 7px 10px; border-radius: 6px; font: 13px var(--sans); color: var(--ink-2); text-align: left;
+      user-select: none; transition: background-color 150ms var(--ease);
+    }
+    .sort-opt svg { stroke: var(--ink); visibility: hidden; }
+    .sort-opt[aria-selected='true'] { color: var(--ink); font-weight: 500; }
+    .sort-opt[aria-selected='true'] svg { visibility: visible; }
+    .sort-opt:focus { outline: none; background: var(--hover); }
+    @media (hover: hover) { .sort-btn:hover { border-color: var(--ink-3); } .sort-opt:hover { background: var(--hover); } }
+    @media (prefers-reduced-motion: reduce) { .sort-menu { animation: none; } }
     .demo-hint { position: fixed; right: 18px; bottom: 16px; z-index: 30; }
   </style>
 </head>
