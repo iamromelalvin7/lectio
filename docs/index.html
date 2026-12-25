@@ -139,6 +139,10 @@
 
     .shot { margin: 48px 0 0; border-radius: 14px; overflow: hidden; border: 1px solid var(--rule); box-shadow: 0 30px 60px -30px rgba(11, 25, 44, 0.45), 0 12px 24px -16px rgba(11, 25, 44, 0.25); background: #f2ede3; }
     .shot img { display: block; width: 100%; height: auto; }
+    .live { position: relative; aspect-ratio: 1280 / 820; overflow: hidden; }
+    .live iframe { position: absolute; left: 0; top: 0; width: 1280px; height: 820px; border: 0; transform-origin: 0 0; transform: scale(var(--s, 0.5)); }
+    .shot.is-live .still { display: none; }
+    .try { margin: 14px 0 0; color: var(--text-muted); font-size: 0.9rem; }
     @media (min-width: 1100px) {
       .top, main, .foot { max-width: 1480px; }
       main { display: grid; grid-template-columns: minmax(0, 0.92fr) minmax(0, 1.08fr); column-gap: clamp(40px, 4vw, 72px); align-content: center; }
@@ -147,6 +151,7 @@
       main h1 { font-size: clamp(3rem, 4.3vw, 4.4rem); }
       /* The whole app window, beside the text. */
       .shot { grid-column: 2; grid-row: 1; align-self: center; margin: 0; }
+      main > .try { grid-column: 2; grid-row: 2; margin-top: 16px; }
     }
 
     /* One entrance on load. */
@@ -188,8 +193,12 @@
     </div>
 
     <figure class="shot">
-      <img src="lectio-library.webp" width="1600" height="1025" alt="Lectio’s library: classic books sorted into Fiction, Philosophy and History, with a Continue reading shelf">
+      <div class="live" hidden>
+        <iframe src="demo/" title="Try Lectio’s library: click the categories, Flashcards, Reading stats or the theme switch" loading="eager"></iframe>
+      </div>
+      <img class="still" src="lectio-library.webp" width="1600" height="1025" alt="Lectio’s library: classic books sorted into Fiction, Philosophy and History, with a Continue reading shelf">
     </figure>
+    <p class="try" hidden>Try it: scroll the shelf, or click a category, Flashcards, Reading stats or the moon.</p>
 
     <section class="warning" aria-labelledby="warning-title">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v5.5c0 4.6-3.4 8.4-8 9.5-4.6-1.1-8-4.9-8-9.5V6z"/><path d="M12 8.5v4.5M12 16.2v.3"/></svg>
@@ -235,6 +244,18 @@
         if (version) document.getElementById('release').textContent = `Version ${version}`
       })
       .catch(() => {})
+
+    // The library preview: the real app's screens in a frame, scaled to fit. Phones keep the picture.
+    const shot = document.querySelector('.shot')
+    const live = shot.querySelector('.live')
+    const fit = () => {
+      const on = shot.clientWidth >= 460
+      shot.classList.toggle('is-live', on)
+      live.hidden = !on
+      document.querySelector('.try').hidden = !on
+      if (on) live.style.setProperty('--s', shot.clientWidth / 1280)
+    }
+    new ResizeObserver(fit).observe(shot)
 
     // Counts a visit and each press of Download. No cookies; the stats service keeps no IP addresses.
     const STATS = 'https://lectio-stats.iamromelalvin7.workers.dev'

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en" data-theme="paper">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=1280">
+  <meta name="robots" content="noindex">
+  <title>Lectio library preview</title>
+  <style>
+    @font-face { font-family: 'Newsreader Variable'; src: url('../fonts/newsreader.woff2') format('woff2'); font-weight: 200 800; font-display: swap; }
+    @font-face { font-family: 'IBM Plex Sans'; src: url('../fonts/plex-400.woff2') format('woff2'); font-weight: 400; font-display: swap; }
+    @font-face { font-family: 'IBM Plex Sans'; src: url('../fonts/plex-500.woff2') format('woff2'); font-weight: 500; font-display: swap; }
+    @font-face { font-family: 'IBM Plex Sans'; src: url('../fonts/plex-600.woff2') format('woff2'); font-weight: 600; font-display: swap; }
+  </style>
+  <link rel="stylesheet" href="app.css">
+  <style>
+    /* A preview: the window chrome is decoration, and nothing opens. */
+    .titlebar .tb-controls { pointer-events: none; }
+    .demo-hint { position: fixed; right: 18px; bottom: 16px; z-index: 30; }
+  </style>
+</head>
+<body>
+  <header class="titlebar" data-tauri-drag-region="">
+    <button id="side-toggle" class="side-btn tb-side" type="button" aria-expanded="true" aria-label="Hide sidebar" title="Hide sidebar">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"></rect><path d="M9.5 4.5v15"></path></svg>
+    </button>
+    <div class="tb-controls">
+      <button id="win-min" class="tb-btn" type="button" aria-label="Minimise" title="Minimise">
+        <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M0 5h10"></path></svg>
+      </button>
+      <button id="win-max" class="tb-btn" type="button" aria-label="Maximise" title="Maximise">
+        <svg class="max" viewBox="0 0 10 10" aria-hidden="true"><rect x="0.5" y="0.5" width="9" height="9" rx="1"></rect></svg>
+        <svg class="restore" viewBox="0 0 10 10" aria-hidden="true"><rect x="0.5" y="2.5" width="7" height="7" rx="1"></rect><path d="M2.5 2.5V1.5a1 1 0 0 1 1-1h5a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-1"></path></svg>
+      </button>
+      <button id="win-close" class="tb-btn tb-close" type="button" aria-label="Close" title="Close">
+        <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M0.5 0.5l9 9M9.5 0.5l-9 9"></path></svg>
+      </button>
+    </div>
+  </header>
+  <section id="library" class="library"></section>
+  <div id="toast" class="toast" role="status" hidden></div>
+  <script src="demo.js"></script>
+</body>
+</html>
