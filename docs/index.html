@@ -137,6 +137,18 @@
     .sent-note.bad { color: #9b2c1f; }
     @media (max-width: 560px) { .feedback .pair { grid-template-columns: 1fr; } .send { width: 100%; } }
 
+    .shot { margin: 48px 0 0; border-radius: 14px; overflow: hidden; border: 1px solid var(--rule); box-shadow: 0 30px 60px -30px rgba(11, 25, 44, 0.45), 0 12px 24px -16px rgba(11, 25, 44, 0.25); background: #f2ede3; }
+    .shot img { display: block; width: 100%; height: auto; }
+    @media (min-width: 1100px) {
+      html, body { overflow-x: clip; }
+      main { display: grid; grid-template-columns: minmax(0, 40rem) minmax(0, 1fr); column-gap: 64px; align-content: center; }
+      main > :not(.shot) { grid-column: 1; }
+      .intro { grid-row: 1; }
+      main h1 { font-size: clamp(3.4rem, 4.6vw, 4.6rem); }
+      /* The window runs off the right edge of the page, like an app open beside the text. */
+      .shot { grid-column: 2; grid-row: 1; align-self: center; width: 900px; margin: 0; border-radius: 14px 0 0 14px; border-right: 0; }
+    }
+
     /* One entrance on load. */
     [data-enter] > * { animation: rise 520ms var(--ease) both; }
     [data-enter] > :nth-child(2) { animation-delay: 60ms; }
@@ -161,7 +173,8 @@
     <span>Lectio</span>
   </header>
 
-  <main data-enter>
+  <main>
+    <div class="intro" data-enter>
     <h1>A calm reader for the books on your computer.</h1>
     <p class="lede">Lectio opens EPUB, PDF, MOBI and other ebooks, sorts them into a library and reads them aloud in natural voices. Everything works offline, and it’s free.</p>
 
@@ -172,6 +185,11 @@
       </a>
       <p class="facts"><strong id="release">Version 1.1.0</strong><br>Windows 10 and 11, 64-bit. About 100 MB.</p>
     </div>
+    </div>
+
+    <figure class="shot">
+      <img src="lectio-library.webp" width="1600" height="1025" alt="Lectio’s library: classic books sorted into Fiction, Philosophy and History, with a Continue reading shelf">
+    </figure>
 
     <section class="warning" aria-labelledby="warning-title">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v5.5c0 4.6-3.4 8.4-8 9.5-4.6-1.1-8-4.9-8-9.5V6z"/><path d="M12 8.5v4.5M12 16.2v.3"/></svg>
