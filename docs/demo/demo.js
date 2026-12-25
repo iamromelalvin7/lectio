@@ -1,7 +1,7 @@
 // The Lectio library preview on the download page: real screens captured from the app.
 // Sidebar, categories, flashcards, stats, settings and the light/dark switch work; books don't open.
 (async () => {
-  const data = await (await fetch('screens.json')).json()
+  const data = await (await fetch('screens.json?v=1798189084')).json()
   const root = document.documentElement
   const expanded = new Set(['Fiction'])
   let current = 'all'
