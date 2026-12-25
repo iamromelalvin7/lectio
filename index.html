@@ -74,15 +74,13 @@
         <div class="shelf-title-row">
           <h1 id="shelf-title">All books</h1>
           <p id="shelf-count"></p>
-          <label id="sort-pick" class="sort-pick">
-            <span>Sort by</span>
-            <select id="sort-select">
-              <option value="title">Title</option>
-              <option value="recent">Recently read</option>
-              <option value="author">Author</option>
-              <option value="progress">Progress</option>
-            </select>
-          </label>
+          <div id="sort-pick" class="sort-pick">
+            <span id="sort-label">Sort by</span>
+            <button id="sort-btn" class="sort-btn" type="button" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="sort-label sort-btn">
+              <span id="sort-value" class="sort-value">Title</span>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg>
+            </button>
+          </div>
           <button id="group-toggle" class="toggle" type="button" aria-pressed="true" title="Show each series as one stack">Group series</button>
           <button id="add-books" class="btn add-books" type="button" title="Add books (Ctrl+O)" aria-keyshortcuts="Control+O">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>

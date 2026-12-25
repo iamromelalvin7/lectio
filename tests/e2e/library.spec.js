@@ -1,5 +1,13 @@
 import { expect, invoke, openBook, pickBooks, searchLibrary, test, toLibrary, watchErrors } from './app.js'
 
+const sortBy = async (page, value) => {
+  await page.locator('#sort-btn').click()
+  await expect(page.locator('.sort-menu')).toBeVisible()
+  await page.locator(`.sort-opt[data-sort="${value}"]`).click()
+  await expect(page.locator('.sort-menu')).toHaveCount(0)
+  await expect(page.locator('#sort-btn')).toBeFocused()
+}
+
 test.describe('Library', () => {
   let books
   test.beforeAll(async ({ app }) => {
@@ -15,15 +23,31 @@ test.describe('Library', () => {
 
     const firstSection = page.locator('.shelf-section:not(.recent)').first()
     const titles = () => firstSection.locator('.book .book-title').allTextContents()
-    await page.locator('#sort-select').selectOption('title')
+    await sortBy(page, 'title')
     const byTitle = await titles()
     expect(byTitle).toEqual([...byTitle].sort((a, b) => a.localeCompare(b)))
-    await page.locator('#sort-select').selectOption('progress')
+    await sortBy(page, 'progress')
     const pct = await firstSection.locator('.book').evaluateAll(cards => cards.map(c => Number(c.querySelector('.book-progress')?.getAttribute('aria-valuenow') ?? 0)))
     expect(pct).toEqual([...pct].sort((a, b) => b - a))
-    await page.locator('#sort-select').selectOption('recent')
-    await page.locator('#sort-select').selectOption('author')
-    await page.locator('#sort-select').selectOption('title')
+    await sortBy(page, 'recent')
+    await sortBy(page, 'author')
+    await expect(page.locator('#sort-value')).toHaveText('Author')
+
+    // The keyboard: arrows open and move, Enter picks, Escape closes without changing.
+    await page.locator('#sort-btn').focus()
+    await page.keyboard.press('ArrowDown')
+    await expect(page.locator('.sort-opt[aria-selected="true"]')).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.sort-menu')).toHaveCount(0)
+    await expect(page.locator('#sort-value')).toHaveText('Author')
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('Home')
+    await page.keyboard.press('Enter')
+    await expect(page.locator('#sort-value')).toHaveText('Title')
+    // Clicking elsewhere closes it.
+    await page.locator('#sort-btn').click()
+    await page.locator('#shelf-title').click()
+    await expect(page.locator('.sort-menu')).toHaveCount(0)
     expect(stop()).toEqual([])
   })
 

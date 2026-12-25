@@ -122,11 +122,7 @@ export const initLibrary = open => {
   $('open-settings').addEventListener('click', () => showSettings())
   $('open-stats').addEventListener('click', () => openPage({ stats: true }))
   $('open-cards').addEventListener('click', () => openPage({ cards: true }))
-  $('sort-select').value = ui.sort ?? 'title'
-  $('sort-select').addEventListener('change', e => {
-    saveUi({ sort: e.target.value })
-    render()
-  })
+  initSortMenu()
   onIndexChange(() => {
     if (query && !$('library').hidden) renderTextStatus()
   })
@@ -535,6 +531,80 @@ const section = (title, books, { goto = null, flat = false, variant = '', icon =
 }
 
 // Sort by title, recently read, author or progress; series stacks keep their volume order.
+// Sort by: a small menu in Lectio's style rather than the system dropdown.
+const SORTS = [['title', 'Title'], ['recent', 'Recently read'], ['author', 'Author'], ['progress', 'Progress']]
+const CHECK = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>'
+
+const sortMenu = () => document.querySelector('.sort-menu')
+
+const closeSortMenu = ({ focus = false } = {}) => {
+  sortMenu()?.remove()
+  $('sort-btn').setAttribute('aria-expanded', 'false')
+  if (focus) $('sort-btn').focus()
+}
+
+const openSortMenu = () => {
+  const current = ui.sort ?? 'title'
+  const list = el('div', 'sort-menu')
+  list.setAttribute('role', 'listbox')
+  list.setAttribute('aria-labelledby', 'sort-label')
+  for (const [value, label] of SORTS) {
+    const option = el('button', 'sort-opt')
+    option.type = 'button'
+    option.tabIndex = -1
+    option.dataset.sort = value
+    option.setAttribute('role', 'option')
+    option.setAttribute('aria-selected', String(value === current))
+    option.append(el('span', null, label))
+    option.insertAdjacentHTML('beforeend', CHECK)
+    list.append(option)
+  }
+  list.style.left = `${$('sort-btn').offsetLeft}px`
+  $('sort-pick').append(list)
+  $('sort-btn').setAttribute('aria-expanded', 'true')
+  list.querySelector('[aria-selected="true"]').focus()
+}
+
+const chooseSort = value => {
+  saveUi({ sort: value })
+  $('sort-value').textContent = SORTS.find(([v]) => v === value)[1]
+  closeSortMenu({ focus: true })
+  render()
+}
+
+const initSortMenu = () => {
+  $('sort-value').textContent = SORTS.find(([v]) => v === (ui.sort ?? 'title'))?.[1] ?? 'Title'
+  $('sort-btn').addEventListener('click', () => (sortMenu() ? closeSortMenu() : openSortMenu()))
+  $('sort-btn').addEventListener('keydown', e => {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault()
+      openSortMenu()
+    }
+  })
+  $('sort-pick').addEventListener('click', e => {
+    const option = e.target.closest('.sort-opt')
+    if (option) chooseSort(option.dataset.sort)
+  })
+  $('sort-pick').addEventListener('keydown', e => {
+    const list = sortMenu()
+    if (!list?.contains(e.target)) return
+    const options = [...list.querySelectorAll('.sort-opt')]
+    const i = options.indexOf(e.target)
+    const go = n => { e.preventDefault(); options[(n + options.length) % options.length].focus() }
+    if (e.key === 'ArrowDown') go(i + 1)
+    else if (e.key === 'ArrowUp') go(i - 1)
+    else if (e.key === 'Home') go(0)
+    else if (e.key === 'End') go(options.length - 1)
+    else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeSortMenu({ focus: true }) }
+    else if (e.key === 'Tab') closeSortMenu()
+  })
+  // Clicking anywhere else, or the window losing focus, closes it.
+  document.addEventListener('pointerdown', e => {
+    if (sortMenu() && !$('sort-pick').contains(e.target)) closeSortMenu()
+  })
+  window.addEventListener('blur', () => sortMenu() && closeSortMenu())
+}
+
 const sortBooks = books => {
   const by = ui.sort ?? 'title'
   if (by === 'title') return books
