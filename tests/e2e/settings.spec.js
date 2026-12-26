@@ -33,7 +33,7 @@ test.describe('Settings: updates', () => {
   test('shows the version, the auto-update switch works, and no bar shows unasked', async ({ page }) => {
     await page.locator('#open-settings').click()
     const group = page.locator('.set-group', { has: page.locator('.set-title', { hasText: 'Updates' }) })
-    await expect(group).toContainText('Version: 1.1.0')
+    await expect(group).toContainText('Version: 1.1.1')
     const auto = group.locator('#set-auto-update')
     await expect(auto).toHaveAttribute('aria-pressed', 'true')
     await auto.click()

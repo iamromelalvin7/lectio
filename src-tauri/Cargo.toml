@@ -1,6 +1,6 @@
 [package]
 name = "lectio"
-version = "1.1.0"
+version = "1.1.1"
 description = "A quiet reader for your own book folder"
 edition = "2021"
 

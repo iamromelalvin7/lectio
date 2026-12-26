@@ -9,6 +9,7 @@ import { HIGHLIGHT_COLORS, newId } from '../highlights.js'
 import { themeById } from '../themes.js'
 import { sentencesFrom, sentencesIn } from '../tts.js'
 import { COLUMN } from '../typography.js'
+import { normalizeTextSizes } from './normalize.js'
 
 
 const absolute = url => new URL(url, location.href).href
@@ -27,7 +28,7 @@ export const bookCSS = ({ theme, fontSize, fontFamily = 'book', lineHeight = 1.6
     ${fontFaces}
     html { color-scheme: ${dark ? 'dark' : 'light'}; }
     html, body { color: ${t.fg} !important; background: ${t.bg} !important; }
-    html { font-size: ${fontSize}px !important; }
+    html { font-size: ${fontSize}px !important; --lectio-line-height: ${lineHeight}; }
     p, li, blockquote, dd, div:not(:has(*)) { font-size: 1rem !important; line-height: ${lineHeight} !important; }
     ${family ? `body, p, li, blockquote, dd, div, span, td, h1, h2, h3, h4, h5, h6 { font-family: ${family} !important; }` : ''}
     a:link, a:visited { color: ${t.link}; }
@@ -308,6 +309,7 @@ export const createEbookEngine = async (stage, { url, book, saved, settings, onP
 
   // Key presses and wheel turns inside the book's iframe never reach the main document.
   view.addEventListener('load', ({ detail: { doc, index } }) => {
+    if (view.book?.rendition?.layout !== 'pre-paginated') normalizeTextSizes(doc)
     doc.addEventListener('keydown', onKey)
     // Not passive: the wheel must not also scroll foliate's page strip behind the turn.
     doc.addEventListener('wheel', wheel, { passive: false })
