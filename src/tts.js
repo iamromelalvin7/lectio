@@ -35,7 +35,7 @@ export const sentencesIn = (root, { from = null, spaced = false } = {}) => {
 
   const out = []
   const segmenter = new Intl.Segmenter(doc.documentElement.lang || 'en', { granularity: 'sentence' })
-  for (const { nodes, text } of groups) {
+  for (const { block, nodes, text } of groups) {
     const locate = offset => {
       let lo = 0
       let hi = nodes.length - 1
@@ -47,7 +47,11 @@ export const sentencesIn = (root, { from = null, spaced = false } = {}) => {
       const { node, start } = nodes[lo]
       return [node, Math.max(0, Math.min(node.data.length, offset - start))]
     }
-    for (const { segment, index } of segmenter.segment(text)) {
+    // A line break in a book's source is only a space on the page (many ebooks wrap every
+    // paragraph at ~70 characters), but the segmenter ends a sentence at each one. Same length,
+    // so the offsets still match. Preformatted text keeps its lines.
+    const flowing = block?.closest?.('pre') ? text : text.replace(/[\r\n\u2028\u2029]/g, ' ')
+    for (const { segment, index } of joinAbbreviations(segmenter.segment(flowing))) {
       const words = segment.replace(/\s+/g, ' ').trim()
       if (!/[\p{L}\p{N}]/u.test(words)) continue
       const lead = segment.length - segment.trimStart().length
@@ -60,11 +64,26 @@ export const sentencesIn = (root, { from = null, spaced = false } = {}) => {
   return out
 }
 
+// The segmenter ends a sentence after "Mr." and every other abbreviation, so "My dear Mr. Bennet"
+// would be marked and spoken as two. A piece that ends in a title written before a name, or in
+// a single initial ("J. R. R."), runs on into the next one.
+const TITLE_END = /(?:^|[\s(\[“‘"'])(?:Mr|Mrs|Ms|Messrs|Mme|Mlle|Dr|Prof|Rev|Fr|St|Mt|Capt|Col|Gen|Lt|Sgt|Maj|Adm|Hon|Gov|Sen|[A-Z])\.$/u
+export const joinAbbreviations = segments => {
+  const out = []
+  for (const { segment, index } of segments) {
+    const last = out.at(-1)
+    if (last && TITLE_END.test(last.segment.trimEnd())) last.segment += segment
+    else out.push({ segment, index })
+  }
+  return out
+}
+
 // The sentences of plain text, cut the same way as sentencesIn, so audio made ahead from a
 // page's text is found again when that page is read.
 export const sentenceTexts = (text, lang = 'en') => {
   const out = []
-  for (const { segment } of new Intl.Segmenter(lang, { granularity: 'sentence' }).segment(text)) {
+  const flowing = text.replace(/[\r\n\u2028\u2029]/g, ' ')
+  for (const { segment } of joinAbbreviations(new Intl.Segmenter(lang, { granularity: 'sentence' }).segment(flowing))) {
     const words = segment.replace(/\s+/g, ' ').trim()
     if (/[\p{L}\p{N}]/u.test(words)) out.push(words)
   }
