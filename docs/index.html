@@ -259,8 +259,24 @@
 
     // Counts a visit and each press of Download. No cookies; the stats service keeps no IP addresses.
     const STATS = 'https://lectio-stats.iamromelalvin7.workers.dev'
-    const ref = new URLSearchParams(location.search).get('ref') || ''
+    const params = new URLSearchParams(location.search)
+    const ref = params.get('ref') || ''
+    // The maker's own devices: opening the page once with ?me stops this browser being counted
+    // (?me=0 counts it again).
+    if (params.has('me')) {
+      const on = params.get('me') !== '0'
+      try { on ? localStorage.setItem('lectio:me', '1') : localStorage.removeItem('lectio:me') } catch {}
+      params.delete('me')
+      history.replaceState(null, '', location.pathname + (params.size ? `?${params}` : '') + location.hash)
+      const note = Object.assign(document.createElement('p'), { textContent: on ? 'This browser is no longer counted in the stats.' : 'This browser is counted in the stats again.' })
+      note.style.cssText = 'position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));translate:-50% 0;margin:0;padding:10px 16px;border-radius:999px;background:#0b192c;color:#f5f1e8;font:500 14px/1.3 "IBM Plex Sans",system-ui,sans-serif;z-index:99;box-shadow:0 8px 24px rgba(0,0,0,.25);max-width:calc(100% - 32px);text-align:center'
+      document.body.append(note)
+      setTimeout(() => note.remove(), 5000)
+    }
+    let me = false
+    try { me = localStorage.getItem('lectio:me') === '1' } catch {}
     const hit = k => {
+      if (me) return
       const body = new Blob([JSON.stringify({ k, s: ref, r: document.referrer })], { type: 'text/plain' })
       if (!navigator.sendBeacon?.(`${STATS}/e`, body)) fetch(`${STATS}/e`, { method: 'POST', body, keepalive: true, mode: 'no-cors' }).catch(() => {})
     }
